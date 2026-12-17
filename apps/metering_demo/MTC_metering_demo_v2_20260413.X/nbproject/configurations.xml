@@ -804,6 +804,11 @@
       <itemPath>../src/app_optouart.c</itemPath>
       <itemPath>../src/app_line_freq.c</itemPath>
       <itemPath>../src/app_crypto.c</itemPath>
+      <itemPath>../src/app_boot_stub.c</itemPath>
+      <itemPath>../src/app_dlms.c</itemPath>
+      <itemPath>../src/app_fwupdate.c</itemPath>
+      <itemPath>../src/fwu_proto.c</itemPath>
+      <itemPath>../src/fwu_sha256.c</itemPath>
     </logicalFolder>
   </logicalFolder>
   <projectmakefile>Makefile</projectmakefile>
@@ -816,7 +821,7 @@
         <targetPluginBoard></targetPluginBoard>
         <platformTool>noID</platformTool>
         <languageToolchain>XC32</languageToolchain>
-        <languageToolchainVersion>5.10</languageToolchainVersion>
+        <languageToolchainVersion>5.00</languageToolchainVersion>
         <platform>3</platform>
       </toolsSet>
       <packs>
@@ -965,7 +970,7 @@
         <property key="oXC16ld-stackguard" value="16"/>
         <property key="oXC32ld-extra-opts" value=""/>
         <property key="optimization-level" value=""/>
-        <property key="preprocessor-macros" value=""/>
+        <property key="preprocessor-macros" value="BOOTLOADER_PRESENT"/>
         <property key="remove-unused-sections" value="true"/>
         <property key="report-memory-usage" value="false"/>
         <property key="serial-length" value=""/>
