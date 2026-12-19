@@ -111,6 +111,28 @@ BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void))
     return BL_INSTALLED;
 }
 
+BL_ACTION bl_run(const fwu_flash_ops_t *ops, void (*kick)(void), bool hot,
+                 BL_RESULT *result, uint32_t *attempts)
+{
+    uint32_t maxAttempts = hot ? BL_HOT_ATTEMPTS : 1U;
+    BL_RESULT r = BL_NO_REQUEST;
+    uint32_t n = 0U;
+
+    while (n < maxAttempts)
+    {
+        r = bl_install_pending(ops, kick);
+        n++;
+        if (r != BL_FLASH_ERROR)
+        {
+            break;
+        }
+    }
+
+    *result = r;
+    *attempts = n;
+    return (r == BL_FLASH_ERROR) ? BL_ACT_RESET : BL_ACT_START_CORE0;
+}
+
 bool bl_app_vector_valid(uint32_t sp, uint32_t resetHandler)
 {
     return (sp > BL_RAM_START) && (sp <= BL_RAM_END) && ((sp & 3U) == 0U) &&

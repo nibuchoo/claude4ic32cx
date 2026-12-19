@@ -177,6 +177,64 @@ static void test_session_rejects(void)
     CHECK(send_data(&s, img, 600, 0) == FWU_ST_BAD_STATE);
 }
 
+/* END flags byte: hot update (jump to the bootloader) is only for core0 */
+static void test_session_hot_end(void)
+{
+    uint8_t img[600], sha[32], p[64], hot = FWU_END_FLAG_HOT, bad = 0x80;
+    memset(img, 0x3C, sizeof(img));
+    fwu_sha256(img, sizeof(img), sha);
+    fwu_session_t s;
+
+    /* plain END: staged only, no hot request */
+    fake_flash_reset(); fwu_session_init(&s, &gFakeFlashOps);
+    CHECK(send(&s, FWU_T_START, p, mk_start(p, FWU_BLOCK_CORE0, 600, sha), NULL) == FWU_ST_OK);
+    CHECK(send_data(&s, img, 600, 0) == FWU_ST_OK && send_data(&s, img, 600, 512) == FWU_ST_OK);
+    CHECK(send(&s, FWU_T_END, NULL, 0, NULL) == FWU_ST_OK);
+    CHECK(fwu_session_finished(&s) && !fwu_session_hot_requested(&s));
+
+    /* core0 + hot flag: record written and hot requested */
+    fake_flash_reset(); fwu_session_init(&s, &gFakeFlashOps);
+    CHECK(send(&s, FWU_T_START, p, mk_start(p, FWU_BLOCK_CORE0, 600, sha), NULL) == FWU_ST_OK);
+    CHECK(send_data(&s, img, 600, 0) == FWU_ST_OK && send_data(&s, img, 600, 512) == FWU_ST_OK);
+    CHECK(send(&s, FWU_T_END, &bad, 1, NULL) == FWU_ST_BAD_PARAM);     /* unknown flag bit */
+    CHECK(!fwu_session_finished(&s));
+    CHECK(send(&s, FWU_T_END, &hot, 1, NULL) == FWU_ST_OK);
+    CHECK(fwu_session_finished(&s) && fwu_session_hot_requested(&s));
+    CHECK(((const fwu_record_t *)fake_flash_map(FWU_RECORD_ADDR))->magic == FWU_RECORD_MAGIC);
+
+    /* core1 + hot flag: rejected, nothing written; plain END still works (Core1 needs a reset) */
+    fake_flash_reset(); fwu_session_init(&s, &gFakeFlashOps);
+    CHECK(send(&s, FWU_T_START, p, mk_start(p, FWU_BLOCK_CORE1, 600, sha), NULL) == FWU_ST_OK);
+    CHECK(send_data(&s, img, 600, 0) == FWU_ST_OK && send_data(&s, img, 600, 512) == FWU_ST_OK);
+    CHECK(send(&s, FWU_T_END, &hot, 1, NULL) == FWU_ST_BAD_PARAM);
+    CHECK(!fwu_session_finished(&s) && !fwu_session_hot_requested(&s));
+    CHECK(fake_flash_map(FWU_RECORD_ADDR)[0] == 0xFF);
+    CHECK(send(&s, FWU_T_END, NULL, 0, NULL) == FWU_ST_OK);
+    CHECK(fwu_session_finished(&s) && !fwu_session_hot_requested(&s));
+
+    /* hash mismatch with hot flag: no record, no hot request */
+    fake_flash_reset(); fwu_session_init(&s, &gFakeFlashOps);
+    uint8_t wrong[32]; memcpy(wrong, sha, 32); wrong[5] ^= 1;
+    CHECK(send(&s, FWU_T_START, p, mk_start(p, FWU_BLOCK_CORE0, 600, wrong), NULL) == FWU_ST_OK);
+    CHECK(send_data(&s, img, 600, 0) == FWU_ST_OK && send_data(&s, img, 600, 512) == FWU_ST_OK);
+    CHECK(send(&s, FWU_T_END, &hot, 1, NULL) == FWU_ST_HASH);
+    CHECK(!fwu_session_hot_requested(&s));
+
+    /* a new session forgets an earlier hot request */
+    fwu_session_init(&s, &gFakeFlashOps);
+    CHECK(!fwu_session_hot_requested(&s));
+}
+
+/* Hot start flag (GPBR5/6) only counts while Core1 runs */
+static void test_hot_start_flag(void)
+{
+    CHECK(fwu_hot_start_valid(FWU_HOT_MAGIC, ~FWU_HOT_MAGIC, true));
+    CHECK(!fwu_hot_start_valid(FWU_HOT_MAGIC, ~FWU_HOT_MAGIC, false));  /* Core1 was reset */
+    CHECK(!fwu_hot_start_valid(FWU_HOT_MAGIC, 0U, true));
+    CHECK(!fwu_hot_start_valid(0U, 0U, true));
+    CHECK(!fwu_hot_start_valid(0xFFFFFFFFU, 0xFFFFFFFFU, true));
+}
+
 static void test_ready_frame(void)
 {
     uint8_t out[16]; fwu_decoder_t dec; fwu_decoder_reset(&dec);
@@ -193,6 +251,8 @@ int main(void)
     test_ready_frame();
     test_session_full_transfer();
     test_session_rejects();
+    test_session_hot_end();
+    test_hot_start_flag();
     printf(gFail ? "FWU HOST TESTS: %d FAILED\n" : "FWU HOST TESTS: ALL PASSED\n", gFail);
     return gFail ? 1 : 0;
 }

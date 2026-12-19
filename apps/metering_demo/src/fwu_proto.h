@@ -14,7 +14,10 @@
       START  block(1) | size(4) | sha256(32)   erase record + staging
       DATA   offset(4) | data(1..512)          offset page aligned, in order;
                                                every chunk but the last is 512 B
-      END    -                                 check SHA-256, write record
+      END    [flags(1)]                        check SHA-256, write record;
+                                               flags FWU_END_FLAG_HOT (core0 only):
+                                               Core0 then jumps to the bootloader
+                                               (hot update, Core1 keeps running)
       ABORT  -
     Every request is answered with RESP: req_type | status | expected_offset(4).
     Frames with a bad CRC are dropped; the PC tool resends after a timeout.
@@ -72,6 +75,7 @@ typedef struct
     uint32_t size;
     uint32_t expected;
     uint8_t  sha256[32];
+    bool     hot;               /* END asked for a hot update */
     uint32_t page[FWU_PAGE_SIZE / 4U];
 } fwu_session_t;
 
@@ -85,5 +89,6 @@ bool     fwu_decoder_feed(fwu_decoder_t *dec, uint8_t byte);   /* true: complete
 void     fwu_session_init(fwu_session_t *s, const fwu_flash_ops_t *ops);
 size_t   fwu_session_handle(fwu_session_t *s, uint8_t type, const uint8_t *payload, uint16_t len, uint8_t *out);
 bool     fwu_session_finished(const fwu_session_t *s);         /* record written */
+bool     fwu_session_hot_requested(const fwu_session_t *s);    /* finished, END had FWU_END_FLAG_HOT */
 
 #endif /* FWU_PROTO_H */

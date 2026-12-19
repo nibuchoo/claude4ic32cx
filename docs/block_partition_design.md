@@ -72,8 +72,9 @@ Bootloader 只負責：驗證映像（SHA-256）、決定跳轉位置、設定 M
 PC: tools/fwupdate.py ──FLEXCOM0 115200──▶ Core0 console 指令 FWU
     START(block, size, SHA-256) → 先擦更新請求紀錄，再擦 staging
     DATA(offset, ≤512 B) × N    → 寫入 IFLASH1 staging（0x01100000，最大 736 KB）
-    END                         → 讀回 staging 算 SHA-256，一致才寫入更新請求紀錄（0x011FC000）
-重開機 → Bootloader 依紀錄安裝（見 7.3）
+    END [flags]                 → 讀回 staging 算 SHA-256，一致才寫入更新請求紀錄（0x011FC000）
+core0（預設熱更新，END flags = HOT）→ Core0 不重開機、直接跳到 bootloader，安裝後啟動新 Core0，Core1 不重設（見 7.6）
+core1 / --no-hot              → 重開機後 Bootloader 依紀錄安裝（見 7.3）
 ```
 - 通訊協定：`src/fwu_proto.h`（frame = `0xA5 | type | len | payload | CRC16`，一問一答，逾時重送）。
 - `FWU` 指令執行期間由它獨佔 FLEXCOM0，console 不會吃掉二進位資料；閒置 10 秒自動退出。傳輸期間其他 Core0 task 暫停（中斷與 Core1 計量照常）。
@@ -83,8 +84,10 @@ PC: tools/fwupdate.py ──FLEXCOM0 115200──▶ Core0 console 指令 FWU
 ```
 pip install pyserial
 python tools/fwupdate.py --port COM5 --block core1 --image <MTSH ...production.hex>
-python tools/fwupdate.py --port COM5 --block core0 --image <MTSH ...production.hex>
+python tools/fwupdate.py --port COM5 --block core0 --image <MTSH ...production.hex>            # 熱更新（預設）
+python tools/fwupdate.py --port COM5 --block core0 --no-hot --image <MTSH ...production.hex>   # 只暫存，重開機才安裝
 ```
+core0 熱更新時，工具送出 END 後會等新的 Core0 印出 `FWU hot start: BL result 1, Core1 kept running` 才算完成（預設最多等 120 秒）。`BL result` 不是 1（0 沒有請求、2 拒絕）時工具回報錯誤，表示仍在跑舊的 Core0。core1 一律只暫存，需重開機（新的計量映像必須重新啟動 Core1）。
 `.hex` 會依區塊位址自動切出（core0：`0x01008000`–`0x010BFFFF`，含 DLMS 區段，不含 boot stub 與 core1；core1：`0x010C0000` 起）。FWU 區塊只有 `core0`（0）與 `core1`（2），編號 1（舊的獨立 DLMS 區塊）一律拒絕。
 
 ### 7.3 Bootloader（`apps/metering_demo/bootloader/`）
@@ -120,4 +123,52 @@ python tools/mergehex.py -o apps/metering_demo/bootloader/build/demo_mtsh.hex ^
   apps/metering_demo/bootloader/build/mtsh/bootloader.hex ^
   apps/metering_demo/MTSH_metering_demo_v2_20260630.X/dist/pic32cxmtsh_db/production/MTSH_metering_demo_v2_20260630.X.production.hex
 ```
-3. 更新：`python tools/fwupdate.py --port COMx --block core1|core0 --image ...`，完成後重開機（或之後由 Core 0 自動重開機），bootloader 會安裝並啟動新的 Core 0。
+3. 更新：
+   - core0：`python tools/fwupdate.py --port COMx --block core0 --image ...`，熱更新，不需重開機，Core 1 持續計量（7.6）。
+   - core1（或 core0 加 `--no-hot`）：傳完後重開機，bootloader 會安裝並啟動新的 Core 0。
+
+### 7.6 Core 0 熱更新（Core 1 不重設、持續計量）
+
+**流程**
+```
+fwupdate.py ── START / DATA×N ──▶ Core0 (FWU)：寫入 staging
+            ── END(flags=HOT) ──▶ Core0：SHA-256 正確 → 寫更新請求紀錄 → 回 RESP
+                                 Core0 lAPP_FWU_HotJump()：
+                                   關中斷、停 SysTick、清除所有 NVIC enable/pending、
+                                   停 ICM（它會讀 IFLASH0）、關 CMCC，
+                                   GPBR5 = "HOT0"、GPBR6 = ~"HOT0"，
+                                   VTOR = 0x01000000，MSP = bootloader SP，跳到 bootloader Reset_Handler
+                                 （沒有任何 reset：Core1、PLL、Core1 週邊、IPC 照常運作）
+Bootloader：hot = 旗標正確 且 RSTC_MR.CPROCEN = 1（Core1 確實在跑）
+            關 CMCC → bl_run()：驗證 staging → 擦除整個 core0 區塊 → 複製 → 驗證 → 清除紀錄
+            擦寫失敗：hot 時原地重做，最多 BL_HOT_ATTEMPTS（3）次，不重開機；
+                      仍失敗才清除 hot 旗標並重開機（冷開機，Core1 會重啟），之後照 7.3 重做安裝
+            成功 / 沒有請求 / 請求被拒：保留 hot 旗標，跳到 Core0
+新 Core0：main() 第一步 APP_FWUPDATE_HotStartLatch() 讀取並清除 GPBR5/6
+            → 與 WDT0 重開機相同的路徑：
+              RSTC_PMCResetStatusGet() = false → CLOCK_Initialize() 不重設 PLL，RSTC_Initialize() 不寫 RSTC_MR（否則會清掉 CPROCEN、停掉 Core1）
+              DRV_METROLOGY_Initialize(…, WDT0) → 不重設 Core1、不重新載入 IRAM1
+              APP_METROLOGY：DRV_METROLOGY_START_SOFT → 直接進 RUNNING
+            APP_Tasks 印出 "FWU hot start: BL result N, Core1 kept running"（工具等這一行）
+```
+
+**協定**：END 可帶 1 byte flags（`FWU_END_FLAG_HOT` = 0x01）。只有 core0 能帶 HOT，core1 帶 HOT 或未知 flag 一律 `BAD_PARAM`，不寫任何紀錄。不帶 flags 時與原本相同（只暫存）。熱更新的 END 只送一次（Core0 回應後就跳走，重送會送到 bootloader 或新 Core0 的 console），工具同時等 END 回應與 hot start 那一行；END 回應遺失但 hot start 出現仍算成功。
+
+**防呆**
+- 旗標放在 GPBR（backup 區，跳轉時保留）。只有在 Core1 確實還在跑（`CPROCEN = 1`）時才算熱啟動；安裝期間斷電或任何會停掉 Core1 的 reset 之後，旗標視為過期並清除，回到一般冷開機（bootloader 依紀錄照常安裝）。
+- 新 Core0 讀到旗標後立即清除，所以下一次 reset 一定是一般流程。
+- Bootloader 的向量表不合法時 Core0 不會跳，印出 `FWU: no valid bootloader, reset to install`。
+- GPBR0 bit 16 = 本次 bootloader 是否為熱進入（app.c 的 BL 診斷行）；GPBR4 累計失敗的複製次數。
+
+**限制與待確認（尚未上板）**
+- **電能缺口**：Core0 停止期間（傳輸結束 → 擦寫 736 KB → 新 Core0 開到 metrology RUNNING，估計數秒）Core1 仍在量測，但 Core0 沒有讀取每個積分週期的累加值，這段時間的電能不會累計；RAM 中尚未存進 datalog 的電能也會遺失（與 WDT0 重開機相同）。若要零缺口，需先存檔、或由 Core1 端累計後補回，目前未實作。
+- 跳轉時 Core0 自己的週邊（FLEXCOM0、TC、QSPI、SLCDC、TRNG、RTC 中斷設定等）沒有被硬體重設，依賴各 Harmony `*_Initialize()` 完整重寫設定。WDT0 重開機時這些週邊會被重設，這是兩條路徑唯一的差別，需上板確認。
+- 若跳轉當下 QSPI / SST26（datalog）正在寫入，該筆寫入會中斷；SST26 內部的寫入週期會自己完成，新 Core0 重新初始化。
+- `RSTC_MR.CPROCEN` 在各種 reset 後的值、bootloader 在 200 MHz（Core0 已設定的時脈與 flash wait state）下的擦寫，需對照 datasheet 或上板確認。
+- 手動修改的產生檔（MCC 重新產生時要保留）：`peripheral/rstc/plib_rstc.c`（`RSTC_PMCResetStatusGet`）、`initialization.c`（`DRV_METROLOGY_Initialize` 的 reset cause），MTC 與 MTSH 兩份 config 都有。
+
+**驗證**（`tests/fwu_host/run.sh`）
+- 協定：core0 + HOT 成功並要求熱更新；core1 + HOT、未知 flag 被拒且不寫紀錄；SHA 錯誤時不要求熱更新；新 session 不殘留熱更新要求。
+- 旗標：`fwu_hot_start_valid()` 只在 magic、check 正確且 Core1 在跑時成立。
+- Bootloader `bl_run()`：冷開機擦寫失敗 → 重開機；熱更新第一次失敗 → 原地重做成功、不重開機；持續失敗 → 3 次後重開機且保留紀錄；沒有請求 / 被拒 → 直接啟動 Core0。
+- PC 工具對模擬器端對端：core0 熱更新完成後紀錄已清除、目標區塊為新映像；END 回應遺失仍完成；`--no-hot` 只暫存不安裝；core1 不允許熱更新。

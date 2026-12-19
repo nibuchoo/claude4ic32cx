@@ -49,6 +49,7 @@ Microchip or any third party.
 #include <stdbool.h>                    // Defines true
 #include <stdlib.h>                     // Defines EXIT_FAILURE
 #include "definitions.h"                // SYS function prototypes
+#include "app_fwupdate.h"
 
 
 // *****************************************************************************
@@ -58,6 +59,10 @@ Microchip or any third party.
 // *****************************************************************************
 int main ( void )
 {
+    /* Hot update of core0: must be known before SYS_Initialize() touches
+       clocks, reset controller or Core1 (app_fwupdate.h) */
+    APP_FWUPDATE_HotStartLatch();
+
     /* Initialize all modules */
     SYS_Initialize ( NULL );
 

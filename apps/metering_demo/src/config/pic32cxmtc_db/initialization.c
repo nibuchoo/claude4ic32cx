@@ -45,6 +45,7 @@
 // *****************************************************************************
 #include "configuration.h"
 #include "definitions.h"
+#include "app_fwupdate.h"
 #include "device.h"
 
 
@@ -294,7 +295,10 @@ void SYS_Initialize ( void* data )
 
 
     /* Initialize Metrology Driver Instance */
-    sysObj.drvMet = DRV_METROLOGY_Initialize((SYS_MODULE_INIT *)&drvMetrologyInitData, RSTC_ResetCauseGet());
+    /* Hot update of core0: Core1 kept running, start as after WDT0 reset
+       (no Core1 reset/reload). Added by hand: keep when regenerating with MCC. */
+    sysObj.drvMet = DRV_METROLOGY_Initialize((SYS_MODULE_INIT *)&drvMetrologyInitData,
+                                             APP_FWUPDATE_IsHotStart() ? RSTC_SR_RSTTYP(RSTC_SR_RSTTYP_WDT0_RST_Val) : RSTC_ResetCauseGet());
     
     sysObj.drvSST26 = DRV_SST26_Initialize((SYS_MODULE_INDEX)DRV_SST26_INDEX, (SYS_MODULE_INIT *)&drvSST26InitData);
 

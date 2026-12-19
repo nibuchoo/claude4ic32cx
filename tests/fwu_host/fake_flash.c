@@ -10,7 +10,7 @@ static uint8_t gCore1[FWU_CORE1_SIZE];
 static uint32_t gErasedTo;          /* staging bytes erased since reset */
 static int gEraseSeq, gRecordEraseSeq, gStagingEraseSeq;
 bool gFakeFlashFailWrites;
-int gFakeFlashWritesLeft = -1;      /* >= 0: fail once this many writes succeeded */
+int gFakeFlashWritesLeft = -1;      /* >= 0: one write fails after this many succeeded, then writes work again */
 
 static uint8_t *area(uint32_t addr, uint32_t len)
 {
@@ -36,7 +36,8 @@ static bool fake_write_page(uint32_t addr, const uint32_t *page)
     if ((addr % FWU_PAGE_SIZE) != 0U) abort();
     uint8_t *dst = area(addr, FWU_PAGE_SIZE);
     for (uint32_t i = 0; i < FWU_PAGE_SIZE; i++) if (dst[i] != 0xFF) abort();   /* write without erase */
-    if (gFakeFlashFailWrites || gFakeFlashWritesLeft == 0) return false;
+    if (gFakeFlashWritesLeft == 0) { gFakeFlashWritesLeft = -1; return false; }
+    if (gFakeFlashFailWrites) return false;
     if (gFakeFlashWritesLeft > 0) gFakeFlashWritesLeft--;
     memcpy(dst, page, FWU_PAGE_SIZE);
     return true;

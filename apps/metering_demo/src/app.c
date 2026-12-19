@@ -314,8 +314,17 @@ void APP_Tasks ( void )
                 appData.prtlen=sprintf((char *)appData.prtbuf, "FW %d built %s %s\r\n", DEMO_APP_VERSION, __DATE__, __TIME__);
                 FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
 
+                /* Hot update of core0: Core0 restarted without a reset, Core1 kept
+                   metering. tools/fwupdate.py waits for this line ("FWU hot start:") */
+                if (APP_FWUPDATE_IsHotStart())
+                {
+                    appData.prtlen=sprintf((char *)appData.prtbuf, "FWU hot start: BL result %lu, Core1 kept running\r\n",
+                            (unsigned long)((GPBR_REGS->SYS_GPBR[0] >> 8) & 0xFFU));
+                    FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
+                }
+
                 /* Bootloader decision (bootloader/bl_main.c): result 0 no request,
-                   1 installed, 2 rejected (reject bits), 3 flash error */
+                   1 installed, 2 rejected (reject bits), 3 flash error; hot = GPBR0 bit 16 */
                 appData.prtlen=sprintf((char *)appData.prtbuf, "BL: GPBR0 0x%08lX (result %lu, reject 0x%02lX) record magic 0x%08lX size 0x%lX, flash retries %lu last fail @0x%08lX\r\n",
                         (unsigned long)GPBR_REGS->SYS_GPBR[0], (unsigned long)((GPBR_REGS->SYS_GPBR[0] >> 8) & 0xFFU),
                         (unsigned long)(GPBR_REGS->SYS_GPBR[0] & 0xFFU), (unsigned long)GPBR_REGS->SYS_GPBR[1],

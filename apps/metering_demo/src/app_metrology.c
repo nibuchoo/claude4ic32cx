@@ -51,6 +51,7 @@ Microchip or any third party.
 // *****************************************************************************
 
 #include "definitions.h"
+#include "app_fwupdate.h"
 #include "peripheral/icm/plib_icm.h"
 #include "app_metrology.h"
 
@@ -499,8 +500,8 @@ void APP_METROLOGY_Initialize (void)
     /* Flag to indicate if configuration should be applied */
     app_metrologyData.setConfiguration = false;
 
-    /* Detection of the WDOG0 Reset */
-    if (RSTC_ResetCauseGet() == RSTC_SR_RSTTYP(RSTC_SR_RSTTYP_WDT0_RST_Val))
+    /* Detection of the WDOG0 Reset, or a hot update of core0: Core1 kept running */
+    if ((RSTC_ResetCauseGet() == RSTC_SR_RSTTYP(RSTC_SR_RSTTYP_WDT0_RST_Val)) || APP_FWUPDATE_IsHotStart())
     {
         app_metrologyData.startMode = DRV_METROLOGY_START_SOFT;
     }

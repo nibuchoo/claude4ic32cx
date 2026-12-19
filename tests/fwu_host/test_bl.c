@@ -200,6 +200,49 @@ static void test_receive_then_install(void)
     free(img);
 }
 
+/* Bootloader decision (bl_run): a hot update must not reset the chip (that
+   would stop Core1) unless installing in place keeps failing */
+static void test_run_cold_and_hot(void)
+{
+    uint8_t sha[32];
+    uint8_t *img = make_image(5000, 5, sha);
+    BL_RESULT r; uint32_t attempts;
+
+    /* no request: start Core0, cold or hot */
+    fake_flash_reset();
+    CHECK(bl_run(ops, kick, false, &r, &attempts) == BL_ACT_START_CORE0 && r == BL_NO_REQUEST && attempts == 1);
+    CHECK(bl_run(ops, kick, true, &r, &attempts) == BL_ACT_START_CORE0 && r == BL_NO_REQUEST);
+
+    /* rejected request: start the old Core0, never reset */
+    uint8_t wrong[32]; memcpy(wrong, sha, 32); wrong[0] ^= 1;
+    stage(FWU_BLOCK_CORE0, FWU_CORE0_ADDR, img, 5000, wrong);
+    CHECK(bl_run(ops, kick, true, &r, &attempts) == BL_ACT_START_CORE0 && r == BL_REJECTED);
+
+    /* cold: a flash error resets (retried on the next boot, as before) */
+    fake_flash_reset();
+    stage(FWU_BLOCK_CORE0, FWU_CORE0_ADDR, img, 5000, sha);
+    gFakeFlashWritesLeft = 2;
+    CHECK(bl_run(ops, kick, false, &r, &attempts) == BL_ACT_RESET && r == BL_FLASH_ERROR && attempts == 1);
+    gFakeFlashWritesLeft = -1;
+
+    /* hot: one failed copy is redone in place, no reset */
+    fake_flash_reset();
+    stage(FWU_BLOCK_CORE0, FWU_CORE0_ADDR, img, 5000, sha);
+    gFakeFlashWritesLeft = 2;                       /* first attempt fails, then writes work */
+    CHECK(bl_run(ops, kick, true, &r, &attempts) == BL_ACT_START_CORE0);
+    CHECK(r == BL_INSTALLED && attempts == 2);
+    CHECK(memcmp(fake_flash_map(FWU_CORE0_ADDR), img, 5000) == 0 && record_erased());
+
+    /* hot: flash keeps failing -> reset after BL_HOT_ATTEMPTS, request kept */
+    fake_flash_reset();
+    stage(FWU_BLOCK_CORE0, FWU_CORE0_ADDR, img, 5000, sha);
+    gFakeFlashFailWrites = true;
+    CHECK(bl_run(ops, kick, true, &r, &attempts) == BL_ACT_RESET);
+    CHECK(r == BL_FLASH_ERROR && attempts == BL_HOT_ATTEMPTS && !record_erased());
+    gFakeFlashFailWrites = false;
+    free(img);
+}
+
 int main(void)
 {
     test_no_request();
@@ -208,6 +251,7 @@ int main(void)
     test_interrupted_copy_is_repeated();
     test_vector_check();
     test_receive_then_install();
+    test_run_cold_and_hot();
     printf(gFail ? "BL HOST TESTS: %d FAILED\n" : "BL HOST TESTS: ALL PASSED\n", gFail);
     return gFail ? 1 : 0;
 }

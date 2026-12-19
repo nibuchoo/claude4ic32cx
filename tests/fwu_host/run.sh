@@ -10,7 +10,7 @@ BL=../../apps/metering_demo/bootloader
 mkdir -p build
 CFLAGS="-std=c99 -Wall -Wextra -Werror -g -I$SRC -I$BL -I."
 gcc $CFLAGS -o build/test_fwu test_fwu.c fake_flash.c $SRC/fwu_proto.c $SRC/fwu_sha256.c
-gcc $CFLAGS -o build/fwu_sim fwu_sim.c fake_flash.c $SRC/fwu_proto.c $SRC/fwu_sha256.c
+gcc $CFLAGS -o build/fwu_sim fwu_sim.c fake_flash.c $BL/bl_install.c $SRC/fwu_proto.c $SRC/fwu_sha256.c
 gcc $CFLAGS -o build/test_bl test_bl.c fake_flash.c $BL/bl_install.c $SRC/fwu_proto.c $SRC/fwu_sha256.c
 ./build/test_fwu
 ./build/test_bl

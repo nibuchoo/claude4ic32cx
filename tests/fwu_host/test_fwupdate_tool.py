@@ -120,24 +120,43 @@ class CorruptOnce:
         return self.link.read_byte(timeout)
 
 
+class DropEndResponse:
+    """Wraps a link and swallows the response frame (12 bytes) to END."""
+
+    def __init__(self, link):
+        self.link, self.drop = link, 0
+
+    def write(self, data):
+        if len(data) > 1 and data[1] == fwupdate.T_END:
+            self.drop = 12
+        self.link.write(data)
+
+    def read_byte(self, timeout):
+        while True:
+            b = self.link.read_byte(timeout)
+            if b is None or self.drop == 0:
+                return b
+            self.drop -= 1
+
+
 @unittest.skipUnless(os.path.exists(SIM), "build/fwu_sim not built")
 class EndToEnd(unittest.TestCase):
-    def run_update(self, block, image, wrap=None):
+    def run_update(self, block, image, wrap=None, hot=False, with_core0=False):
         dump = tempfile.mktemp()
         proc = subprocess.Popen([SIM, dump], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         link = fwupdate.ProcessLink(proc)
         if wrap:
             link = wrap(link)
         try:
-            fwupdate.update(link, block, image, timeout=1.0, log=lambda *a: None)
+            fwupdate.update(link, block, image, timeout=1.0, log=lambda *a: None, hot=hot, hot_timeout=5.0)
         finally:
             proc.stdin.close()
             proc.wait(timeout=5)
             proc.stdout.close()
         with open(dump, "rb") as f:
-            record, staging = f.read(512), f.read()
+            record, staging, core0 = f.read(512), f.read(0xB8000), f.read()
         os.unlink(dump)
-        return record, staging
+        return (record, staging, core0) if with_core0 else (record, staging)
 
     def check_record(self, record, block, image):
         magic, version, block_id, dest, size, staging = struct.unpack("<6I", record[:24])
@@ -165,6 +184,39 @@ class EndToEnd(unittest.TestCase):
         record, staging = self.run_update("core0", image, wrap=lambda l: CorruptOnce(l, 3))
         self.check_record(record, "core0", image)
         self.assertEqual(staging[:len(image)], image)
+
+    def test_core0_hot_update_installs_without_reset(self):
+        # END with the hot flag: the meter jumps to the bootloader, which installs
+        # the image; the tool returns once the new Core0 reports the hot start
+        image = os.urandom(5000)
+        record, _, core0 = self.run_update("core0", image, hot=True, with_core0=True)
+        self.assertEqual(record, b"\xFF" * 512)          # request done and cleared
+        self.assertEqual(core0[:len(image)], image)
+        self.assertEqual(core0[len(image):len(image) + 64], b"\xFF" * 64)
+
+    def test_hot_update_lost_end_response(self):
+        # The meter has already jumped: END is not resent, the hot start line decides
+        image = os.urandom(1200)
+        record, _, core0 = self.run_update("core0", image, hot=True, with_core0=True, wrap=DropEndResponse)
+        self.assertEqual(record, b"\xFF" * 512)
+        self.assertEqual(core0[:len(image)], image)
+
+    def test_core0_staged_only_without_hot(self):
+        image = os.urandom(1000)
+        record, staging, core0 = self.run_update("core0", image, hot=False, with_core0=True)
+        self.check_record(record, "core0", image)
+        self.assertEqual(core0[:16], b"\x3C" * 16)        # old firmware (fake flash fill): nothing installed yet
+
+    def test_hot_update_not_for_core1(self):
+        with self.assertRaises(ValueError):
+            fwupdate.update(None, "core1", b"\x00" * 16, hot=True, log=lambda *a: None)
+
+
+class HotStartLine(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(fwupdate.parse_hot_start("FWU hot start: BL result 1, Core1 kept running"), 1)
+        self.assertEqual(fwupdate.parse_hot_start("FWU hot start: BL result 2, Core1 kept running"), 2)
+        self.assertIsNone(fwupdate.parse_hot_start("Time: 12:00:00"))
 
 
 if __name__ == "__main__":

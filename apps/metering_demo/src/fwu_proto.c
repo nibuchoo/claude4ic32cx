@@ -122,11 +122,17 @@ void fwu_session_init(fwu_session_t *s, const fwu_flash_ops_t *ops)
     s->ops = ops;
     s->state = SES_IDLE;
     s->expected = 0U;
+    s->hot = false;
 }
 
 bool fwu_session_finished(const fwu_session_t *s)
 {
     return (s->state == SES_DONE);
+}
+
+bool fwu_session_hot_requested(const fwu_session_t *s)
+{
+    return (s->state == SES_DONE) && s->hot;
 }
 
 static uint32_t lFWU_Get32(const uint8_t *p)
@@ -214,10 +220,11 @@ static uint8_t lFWU_Data(fwu_session_t *s, const uint8_t *p, uint16_t len)
     return FWU_ST_OK;
 }
 
-static uint8_t lFWU_End(fwu_session_t *s)
+static uint8_t lFWU_End(fwu_session_t *s, const uint8_t *p, uint16_t len)
 {
     uint8_t digest[32];
     fwu_record_t rec;
+    uint8_t flags = (len > 0U) ? p[0] : 0U;
 
     if (s->state == SES_DONE)
     {
@@ -226,6 +233,12 @@ static uint8_t lFWU_End(fwu_session_t *s)
     if ((s->state != SES_RECEIVING) || (s->expected != s->size))
     {
         return FWU_ST_BAD_STATE;
+    }
+    /* Hot update only for core0: a new Core1 image needs Core1 to be reset */
+    if ((len > 1U) || ((flags & ~FWU_END_FLAG_HOT) != 0U) ||
+        (((flags & FWU_END_FLAG_HOT) != 0U) && (s->block != (uint8_t)FWU_BLOCK_CORE0)))
+    {
+        return FWU_ST_BAD_PARAM;
     }
 
     fwu_sha256(s->ops->map(FWU_STAGING_ADDR), s->size, digest);
@@ -250,6 +263,7 @@ static uint8_t lFWU_End(fwu_session_t *s)
         s->state = SES_IDLE;
         return FWU_ST_FLASH;
     }
+    s->hot = ((flags & FWU_END_FLAG_HOT) != 0U);
     s->state = SES_DONE;
     return FWU_ST_OK;
 }
@@ -263,7 +277,7 @@ size_t fwu_session_handle(fwu_session_t *s, uint8_t type, const uint8_t *payload
     {
         case FWU_T_START: status = lFWU_Start(s, payload, len); break;
         case FWU_T_DATA:  status = lFWU_Data(s, payload, len);  break;
-        case FWU_T_END:   status = lFWU_End(s);                 break;
+        case FWU_T_END:   status = lFWU_End(s, payload, len);   break;
         case FWU_T_ABORT: s->state = SES_IDLE; status = FWU_ST_OK; break;
         default:          status = FWU_ST_BAD_PARAM;             break;
     }

@@ -6,6 +6,9 @@
 
   Summary:
     Installs a staged block update (if requested) and starts Core0.
+    Entered either by reset (cold boot) or by a jump from Core0 after a hot
+    update of core0 (fw_update_if.h): then Core1 keeps running and must not
+    be reset, so a failed copy is repeated in place (bl_run).
 
   Description:
     Linked at 0x01000000 (32 KB, see build.ps1) with the device default
@@ -129,6 +132,25 @@ static void lBL_Kick(void)
     DWDT_REGS->DWDT_WDT1_CR = DWDT_WDT1_CR_KEY_PASSWD | DWDT_WDT1_CR_WDRSTT_Msk;
 }
 
+static void lBL_ClearHotFlag(void)
+{
+    GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_FLAG] = 0U;
+    GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_CHECK] = 0U;
+}
+
+/* Cache off (no-op on a cold boot: the cache is off after reset) */
+static void lBL_CacheOff(void)
+{
+    CMCC0_REGS->CMCC_CTRL &= ~CMCC_CTRL_CEN_Msk;
+    while ((CMCC0_REGS->CMCC_SR & CMCC_SR_CSTS_Msk) != 0U)
+    {
+    }
+    CMCC1_REGS->CMCC_CTRL &= ~CMCC_CTRL_CEN_Msk;
+    while ((CMCC1_REGS->CMCC_SR & CMCC_SR_CSTS_Msk) != 0U)
+    {
+    }
+}
+
 static void lBL_StartCore0(void)
 {
     uint32_t sp = *(volatile const uint32_t *)FWU_CORE0_ADDR;
@@ -146,29 +168,59 @@ static void lBL_StartCore0(void)
     __asm__ volatile ("msr msp, %0\n\tbx %1" : : "r" (sp), "r" (resetHandler) : "memory");
 }
 
+/* Hot update entry (fw_update_if.h): Core0 jumped here with the flag in
+   GPBR5/6 and Core1 still running. Without Core1 running (any real reset
+   since the jump) the flag is stale and cleared: normal cold boot. */
+static bool lBL_HotEntry(void)
+{
+    bool core1Running = ((RSTC_REGS->RSTC_MR & RSTC_MR_CPROCEN_Msk) != 0U);
+    bool hot = fwu_hot_start_valid(GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_FLAG],
+                                   GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_CHECK], core1Running);
+    if (!hot)
+    {
+        lBL_ClearHotFlag();
+    }
+    return hot;
+}
+
 int main(void)
 {
-    BL_RESULT result = bl_install_pending(&gBlFlashOps, lBL_Kick);
+    BL_RESULT result;
+    uint32_t attempts;
+    bool hot = lBL_HotEntry();
+
+    /* After a hot jump Core0's cache settings are still active: reads of the
+       flash just written must not come from the cache */
+    lBL_CacheOff();
+
+    BL_ACTION action = bl_run(&gBlFlashOps, lBL_Kick, hot, &result, &attempts);
 
     /* Diagnostics for Core0 (backup registers survive the jump):
-       GPBR0 = 0xB1 marker | result << 8 | reject bits, GPBR1 = record magic, GPBR2 = record size */
-    GPBR_REGS->SYS_GPBR[0] = 0xB1000000U | ((uint32_t)result << 8) | (gBlDiag.reject & 0xFFU);
+       GPBR0 = 0xB1 marker | hot << 16 | result << 8 | reject bits, GPBR1 = record magic,
+       GPBR2 = record size, GPBR3 = fail address, GPBR4 = flash retries */
+    GPBR_REGS->SYS_GPBR[0] = 0xB1000000U | (hot ? 0x00010000U : 0U) | ((uint32_t)result << 8) | (gBlDiag.reject & 0xFFU);
     GPBR_REGS->SYS_GPBR[1] = gBlDiag.magic;
     GPBR_REGS->SYS_GPBR[2] = gBlDiag.size;
     GPBR_REGS->SYS_GPBR[3] = gBlDiag.fail_addr;
+    GPBR_REGS->SYS_GPBR[4] += (result == BL_FLASH_ERROR) ? attempts : (attempts - 1U);
 
-    if (result == BL_FLASH_ERROR)
+    if (action == BL_ACT_RESET)
     {
         /* Core0 may be half written: never start it. The request and staging
-           are kept, so the install is simply redone. GPBR4 counts the retries
-           (cleared by Core0 once it has printed them). */
-        GPBR_REGS->SYS_GPBR[4] += 1U;
+           are kept, so the install is redone after the reset. A hot update
+           only gets here after BL_HOT_ATTEMPTS failed copies; the reset is a
+           cold boot (Core1 restarts), so the hot flag goes. GPBR4 counts the
+           failed copies (cleared by Core0 once it has printed them). */
+        lBL_ClearHotFlag();
         NVIC_SystemReset();
     }
 
+    /* hot: the flag stays in GPBR5/6, Core0 reads it and starts without
+       touching Core1 */
     lBL_StartCore0();
 
     /* Only reached without a valid Core0 */
+    lBL_ClearHotFlag();
     while (true)
     {
         lBL_Kick();

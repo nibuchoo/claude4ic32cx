@@ -28,6 +28,24 @@ typedef enum
 /* kick: called between long steps (watchdog restart), may be NULL */
 BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void));
 
+/* What the bootloader does once bl_run() returns */
+typedef enum
+{
+    BL_ACT_START_CORE0 = 0, /* jump to Core0 (if its vector table is valid) */
+    BL_ACT_RESET,           /* Core0 may be half written: reset, install is redone on the next boot */
+} BL_ACTION;
+
+/* Copy attempts in place for a hot update before giving up and resetting */
+#define BL_HOT_ATTEMPTS (3U)
+
+/* Installs a pending request and decides what to do next.
+   hot: entered by a jump from Core0 with Core1 running (fw_update_if.h).
+   A cold boot resets after a flash error (as before). A hot update repeats
+   the install in place first, because a reset would also stop Core1.
+   result / attempts: last bl_install_pending() result, number of calls. */
+BL_ACTION bl_run(const fwu_flash_ops_t *ops, void (*kick)(void), bool hot,
+                 BL_RESULT *result, uint32_t *attempts);
+
 /* Why the last bl_install_pending() call decided as it did (diagnostics) */
 #define BL_REJ_VERSION  (0x01U)
 #define BL_REJ_BLOCK    (0x02U)

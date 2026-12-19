@@ -2,8 +2,16 @@
 """Sends a block image (core0 / core1) to the meter over a serial port.
 
 The meter receives it into the IFLASH1 staging area through the console
-command FWU, checks the SHA-256 and writes an update request record; the
-bootloader installs it on the next reset. Protocol: apps/metering_demo/src/fwu_proto.h.
+command FWU, checks the SHA-256 and writes an update request record.
+Protocol: apps/metering_demo/src/fwu_proto.h.
+
+core0 (default: hot update): right after the transfer Core0 jumps to the
+bootloader without a reset; the bootloader checks and installs the image and
+starts the new Core0. Core1 is not reset and keeps metering. The tool waits
+for the new Core0 to report "FWU hot start". --no-hot only stages the image;
+the bootloader installs it on the next reset.
+core1: always staged only, installed on the next reset (Core1 must restart
+for a new metrology image).
 
 Examples:
   python fwupdate.py --port COM5 --block core1 --image ../apps/metering_demo/MTSH_metering_demo_v2_20260630.X/dist/pic32cxmtsh_db/production/MTSH_metering_demo_v2_20260630.X.production.hex
@@ -18,6 +26,7 @@ Needs pyserial (pip install pyserial).
 import argparse
 import hashlib
 import queue
+import re
 import struct
 import sys
 import threading
@@ -26,6 +35,9 @@ import time
 SOF = 0xA5
 T_START, T_DATA, T_END, T_ABORT, T_RESP, T_READY = 0x01, 0x02, 0x03, 0x04, 0x80, 0x81
 PAGE = 512
+END_FLAG_HOT = 0x01                         # fw_update_if.h FWU_END_FLAG_HOT
+HOT_START_RE = re.compile(r"FWU hot start: BL result (\d+)")
+BL_RESULT = {0: "no request", 1: "installed", 2: "rejected", 3: "flash error"}
 STATUS = {0: "OK", 2: "BAD_STATE", 3: "BAD_PARAM", 4: "BAD_OFFSET", 5: "FLASH", 6: "HASH"}
 
 # name: (block id, start address, size) -- must match src/fw_update_if.h
@@ -188,7 +200,42 @@ def request(link, ftype, payload, timeout, retries=3):
     raise TimeoutError("no response to request 0x%02X" % ftype)
 
 
-def update(link, block, image, timeout=2.0, log=print):
+def parse_hot_start(line):
+    """'FWU hot start: BL result N, ...' (printed by the new Core0) -> N, else None."""
+    m = HOT_START_RE.search(line)
+    return int(m.group(1)) if m else None
+
+
+def wait_hot_start(link, timeout, end_timeout=30.0):
+    """After the hot END: reads the meter output until the new Core0 reports
+    the hot start. Returns (END status or None if its response was lost,
+    bootloader result or None on timeout). One loop for both, so the hot
+    start line is not lost while waiting for the END response."""
+    dec, line, end_status = Decoder(), bytearray(), None
+    deadline = time.monotonic() + end_timeout + timeout
+    while time.monotonic() < deadline:
+        b = link.read_byte(max(0.0, deadline - time.monotonic()))
+        if b is None:
+            continue
+        frame = dec.feed(b)
+        if frame and frame[0] == T_RESP and len(frame[1]) == 6 and frame[1][0] == T_END:
+            end_status = frame[1][1]
+            if end_status:
+                return end_status, None     # rejected: the meter did not jump
+            deadline = time.monotonic() + timeout
+        if b in (0x0A, 0x0D):
+            result = parse_hot_start(line.decode("ascii", "replace"))
+            if result is not None:
+                return end_status, result
+            line.clear()
+        elif len(line) < 200:
+            line.append(b)
+    return end_status, None
+
+
+def update(link, block, image, timeout=2.0, log=print, hot=False, hot_timeout=120.0):
+    if hot and block != "core0":
+        raise ValueError("hot update is only for core0 (a new Core1 image needs a reset)")
     block_id = BLOCKS[block][0]
     digest = hashlib.sha256(image).digest()
     log("%s: %d bytes, SHA-256 %s" % (block, len(image), digest.hex()))
@@ -219,10 +266,29 @@ def update(link, block, image, timeout=2.0, log=print):
     if log is print:
         print(" (%.1f s)" % (time.monotonic() - t0))
 
-    status, _ = request(link, T_END, b"", timeout=30.0)
-    if status:
-        raise RuntimeError("END rejected: " + STATUS.get(status, str(status)))
-    log("staged and verified; reset the meter to install (bootloader)")
+    if not hot:
+        status, _ = request(link, T_END, b"", timeout=30.0)
+        if status:
+            raise RuntimeError("END rejected: " + STATUS.get(status, str(status)))
+        log("staged and verified; reset the meter to install (bootloader)")
+        return
+
+    # Hot: after its response the meter jumps to the bootloader, so END is sent
+    # once (a resent END would reach the bootloader or the new Core0 console).
+    # A lost response is fine as long as the hot start line follows.
+    link.write(encode(T_END, bytes([END_FLAG_HOT])))
+    log("END sent: meter verifies, jumps to the bootloader and installs (Core1 keeps running) ...")
+    end_status, result = wait_hot_start(link, hot_timeout)
+    if end_status:
+        raise RuntimeError("END rejected: " + STATUS.get(end_status, str(end_status)))
+    if result is None:
+        raise TimeoutError("no 'FWU hot start' from the meter (END response %s); after a reset "
+                           "the bootloader installs the staged image on its own"
+                           % ("received" if end_status == 0 else "lost"))
+    if result != 1:
+        raise RuntimeError("hot start, but bootloader result %d (%s): the old Core0 is running"
+                           % (result, BL_RESULT.get(result, "?")))
+    log("hot update done: new Core0 running, Core1 was not reset")
 
 
 def main():
@@ -231,12 +297,14 @@ def main():
     ap.add_argument("--baud", type=int, default=115200)
     ap.add_argument("--block", required=True, choices=sorted(BLOCKS))
     ap.add_argument("--image", required=True, help=".hex (sliced to the block) or .bin")
+    ap.add_argument("--no-hot", action="store_true",
+                    help="core0: only stage the image, install on the next reset (default: hot update)")
     args = ap.parse_args()
 
     image = load_image(args.image, args.block)
     link = SerialLink(args.port, args.baud)
     try:
-        update(link, args.block, image)
+        update(link, args.block, image, hot=(args.block == "core0" and not args.no_hot))
     except (TimeoutError, RuntimeError):
         print("\nlast bytes from the meter before the failure: %s" % (link.rx_tail.hex(" ") or "(none)"))
         # Show what the meter prints next: a boot log means it was reset,

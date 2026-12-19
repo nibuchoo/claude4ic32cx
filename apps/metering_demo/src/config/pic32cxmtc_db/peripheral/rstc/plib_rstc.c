@@ -39,6 +39,7 @@
 *******************************************************************************/
 #include <stddef.h>
 #include "plib_rstc.h"
+#include "app_fwupdate.h"
 #include "interrupts.h"
 
 // *****************************************************************************
@@ -114,6 +115,16 @@ void RSTC_CoProcessorPeripheralEnable(bool enable)
 bool RSTC_PMCResetStatusGet(void)
 {
     bool pmc_reset = true;
+
+    /* Hot update of core0 (app_fwupdate.h): no reset happened at all, PMC and
+       RSTC still run Core1. Treated like a WDT0 reset that keeps the PMC, so
+       CLOCK_Initialize() keeps the PLLs and RSTC_Initialize() does not write
+       RSTC_MR (it would clear CPROCEN and stop Core1).
+       Added by hand: keep when regenerating with MCC. */
+    if (APP_FWUPDATE_IsHotStart())
+    {
+        return false;
+    }
         /* Reset cause is WDT0 and WDT0 do not reset PMC */
     if ((((RSTC_REGS->RSTC_SR & RSTC_SR_RSTTYP_Msk) == RSTC_SR_RSTTYP_WDT0_RST) &&
          ((RSTC_REGS->RSTC_MR & RSTC_MR_WDTPMC0_Msk) == 0U)) ||

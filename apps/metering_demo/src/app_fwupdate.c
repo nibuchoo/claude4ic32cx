@@ -14,6 +14,10 @@
     binary frames cannot be taken as console input. The command returns after
     END/ABORT or FWU_IDLE_TIMEOUT_MS without data. Other Core0 tasks pause
     during the transfer; interrupts (and Core1 metrology) keep running.
+    Hot update (core0, END with FWU_END_FLAG_HOT): after the response the
+    command jumps to the bootloader instead of returning (lAPP_FWU_HotJump),
+    without any reset, so Core1 keeps metering. The bootloader installs the
+    image and starts the new Core0, which sees APP_FWUPDATE_IsHotStart().
     Protocol and checks are in fwu_proto.c; this file only provides the port
     and the IFLASH1 (SEFC1) access. IFLASH1 is a separate flash panel, so it
     can be programmed while Core0 runs from IFLASH0.
@@ -126,6 +130,71 @@ static const fwu_flash_ops_t gAppFwuFlashOps =
     .map        = lAPP_FWU_Map,
 };
 
+/* ---- Hot update --------------------------------------------------------- */
+
+static bool gAppFwuHotStart;
+
+void APP_FWUPDATE_HotStartLatch(void)
+{
+    /* CPROCEN: Core1 is out of reset, i.e. it kept running since the jump */
+    bool core1Running = ((RSTC_REGS->RSTC_MR & RSTC_MR_CPROCEN_Msk) != 0U);
+
+    gAppFwuHotStart = fwu_hot_start_valid(GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_FLAG],
+                                          GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_CHECK], core1Running);
+    /* One hot start per update: the next reset is a normal one */
+    GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_FLAG] = 0U;
+    GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_CHECK] = 0U;
+}
+
+bool APP_FWUPDATE_IsHotStart(void)
+{
+    return gAppFwuHotStart;
+}
+
+/* Stops what Core0 started and jumps to the bootloader at FWU_BOOT_ADDR.
+   Nothing is reset: Core1, its clocks (PLLs), its peripherals and the IPC
+   keep running; IPC interrupts to Core0 simply stay pending until the new
+   Core0 opens the metrology driver. Returns only if the bootloader vector
+   table is not valid. */
+static void lAPP_FWU_HotJump(void)
+{
+    uint32_t sp = *(volatile const uint32_t *)FWU_BOOT_ADDR;
+    uint32_t resetHandler = *(volatile const uint32_t *)(FWU_BOOT_ADDR + 4U);
+
+    if ((sp <= FWU_RAM_START) || (sp > FWU_RAM_END) || ((sp & 3U) != 0U) ||
+        ((resetHandler & 1U) == 0U) || (resetHandler < FWU_BOOT_ADDR) || (resetHandler >= FWU_CORE0_ADDR))
+    {
+        return;
+    }
+
+    __disable_irq();
+
+    /* ICM reads the Core1 image in IFLASH0, which the bootloader is about to program */
+    ICM_Disable();
+
+    SysTick->CTRL = 0U;
+    SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk;
+    for (uint32_t i = 0U; i < (sizeof(NVIC->ICER) / sizeof(NVIC->ICER[0])); i++)
+    {
+        NVIC->ICER[i] = 0xFFFFFFFFU;
+        NVIC->ICPR[i] = 0xFFFFFFFFU;
+    }
+
+    /* The bootloader runs without cache; Core0's startup enables it again */
+    CMCC_Disable();
+
+    GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_FLAG] = FWU_HOT_MAGIC;
+    GPBR_REGS->SYS_GPBR[FWU_HOT_GPBR_CHECK] = ~FWU_HOT_MAGIC;
+
+    SCB->VTOR = FWU_BOOT_ADDR;
+    __set_CONTROL(0U);          /* MSP, privileged, no FP context */
+    __DSB();
+    __ISB();
+    /* PRIMASK stays set: the bootloader uses no interrupts, Core0's
+       NVIC_Initialize() enables them. Nothing may use the stack after MSP is changed. */
+    __asm__ volatile ("msr msp, %0\n\tbx %1" : : "r" (sp), "r" (resetHandler) : "memory");
+}
+
 static uint32_t lAPP_FWU_NowMs(void)
 {
     return (uint32_t)((SYS_TIME_Counter64Get() * 1000ULL) / SYS_TIME_FrequencyGet());
@@ -198,6 +267,18 @@ static void lAPP_FWU_Command(SYS_CMD_DEVICE_NODE *pCmdIO, int argc, char **argv)
                       (unsigned long)overruns, (unsigned long)framing, (unsigned int)maxBacklog,
                       (unsigned int)FLEXCOM0_USART_ReadFreeBufferCountGet() + (unsigned int)FLEXCOM0_USART_ReadCountGet(),
                       (unsigned long)session.expected, (unsigned long)gAppFwuFailFsr, (unsigned long)gAppFwuFailAddr);
+    if (fwu_session_hot_requested(&session))
+    {
+        /* Direct writes: the console driver is not served any more after the jump */
+        static const char msg[] = "\r\nFWU: image staged, hot update: jumping to the bootloader (Core1 keeps running)\r\n";
+        lAPP_FWU_Send((uint8_t *)msg, sizeof(msg) - 1U);
+        while (!FLEXCOM0_USART_TransmitComplete())
+        {
+        }
+        lAPP_FWU_HotJump();
+        SYS_CONSOLE_Print(SYS_CONSOLE_INDEX_0, "\r\nFWU: no valid bootloader, reset to install\r\n");
+        return;
+    }
     SYS_CONSOLE_Print(SYS_CONSOLE_INDEX_0, fwu_session_finished(&session) ?
                       "\r\nFWU: image staged, reset to install\r\n" : "\r\nFWU: no image staged\r\n");
 }
