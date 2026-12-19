@@ -501,32 +501,32 @@
                      displayName="MTSH_metering_demo_v2_20260413_pic32cxmtsh_db"
                      projectFiles="true">
         <logicalFolder name="components" displayName="components" projectFiles="true">
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/rtc.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/qspi.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/tc1.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/le_gfx_slcdc.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/core.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/tc0.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/lib_crypto.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/gfx_disp_slcd1-PIC32CXMT.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_time.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drv_memory.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/dfp.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sefc1.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/cmsis.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/lib_wolfcrypt.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drvMet.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_console_0.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/trng.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drv_sst26.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_console.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_command.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/uart.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/flexcom0.yml</itemPath>
           <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drv_memory_0.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sefc0.yml</itemPath>
-          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/HarmonyCore.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/trng.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/lib_wolfcrypt.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/tc0.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drv_sst26.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/lib_crypto.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/cmsis.yml</itemPath>
           <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/icm.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_time.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sefc1.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/gfx_disp_slcd1-PIC32CXMT.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drvMet.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_console.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/uart.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/core.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/qspi.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sefc0.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_console_0.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/HarmonyCore.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/drv_memory.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/le_gfx_slcdc.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/flexcom0.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/rtc.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/sys_command.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/tc1.yml</itemPath>
+          <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/components/dfp.yml</itemPath>
         </logicalFolder>
         <itemPath>MTSH_metering_demo_v2_20260413_pic32cxmtsh_db/mcc-config.mc4</itemPath>
       </logicalFolder>
@@ -826,6 +826,11 @@
       <itemPath>../src/app_optouart.c</itemPath>
       <itemPath>../src/app_line_freq.c</itemPath>
       <itemPath>../src/app_crypto.c</itemPath>
+      <itemPath>../src/app_boot_stub.c</itemPath>
+      <itemPath>../src/app_dlms.c</itemPath>
+      <itemPath>../src/app_fwupdate.c</itemPath>
+      <itemPath>../src/fwu_proto.c</itemPath>
+      <itemPath>../src/fwu_sha256.c</itemPath>
     </logicalFolder>
   </logicalFolder>
   <sourceRootList>
@@ -845,8 +850,8 @@
         <platform>3</platform>
       </toolsSet>
       <packs>
-        <pack name="PIC32CX-MT_DFP" vendor="Microchip" version="1.4.152"/>
         <pack name="CMSIS" vendor="ARM" version="5.8.0"/>
+        <pack name="PIC32CX-MT_DFP" vendor="Microchip" version="1.4.152"/>
       </packs>
       <ScriptingSettings>
       </ScriptingSettings>
@@ -858,6 +863,7 @@
         <archiverTool>
         </archiverTool>
         <loading>
+          <loadableFile>../bootloader/build/mtsh/bootloader.hex</loadableFile>
           <useAlternateLoadableFile>false</useAlternateLoadableFile>
           <parseOnProdLoad>false</parseOnProdLoad>
           <alternateLoadableFile></alternateLoadableFile>
@@ -994,7 +1000,7 @@
         <property key="oXC16ld-stackguard" value="16"/>
         <property key="oXC32ld-extra-opts" value=""/>
         <property key="optimization-level" value=""/>
-        <property key="preprocessor-macros" value=""/>
+        <property key="preprocessor-macros" value="BOOTLOADER_PRESENT"/>
         <property key="remove-unused-sections" value="true"/>
         <property key="report-memory-usage" value="false"/>
         <property key="serial-length" value=""/>
@@ -1055,7 +1061,7 @@
         <property key="wpo-lto" value="false"/>
       </C32Global>
       <PK5Tool>
-        <property key="AutoSelectMemRanges" value="auto"/>
+        <property key="AutoSelectMemRanges" value="manual"/>
         <property key="SecureSegment.SegmentProgramming" value="FullChipProgramming"/>
         <property key="ToolFirmwareFilePath"
                   value="Press to browse for a specific firmware version"/>
@@ -1088,7 +1094,7 @@
         <property key="memories.instruction.ram.ranges"
                   value="${memories.instruction.ram.ranges}"/>
         <property key="memories.programmemory" value="true"/>
-        <property key="memories.programmemory.ranges" value="1000000-1fffffff"/>
+        <property key="memories.programmemory.ranges" value="1000000-11fffff"/>
         <property key="poweroptions.powerenable" value="false"/>
         <property key="programmerToGoImageName"
                   value="MTSH_metering_demo_v2_20260630_ptg"/>
@@ -1105,7 +1111,7 @@
         <property key="programoptions.preserveeeprom" value="false"/>
         <property key="programoptions.preserveeeprom.ranges" value=""/>
         <property key="programoptions.preserveprogram.ranges" value=""/>
-        <property key="programoptions.preserveprogramrange" value="false"/>
+        <property key="programoptions.preserveprogramrange" value="true"/>
         <property key="programoptions.preserveuserid" value="false"/>
         <property key="programoptions.program.otpconfig" value="false"/>
         <property key="programoptions.programcalmem" value="false"/>
@@ -1121,7 +1127,7 @@
         <property key="voltagevalue" value="3.25"/>
       </PK5Tool>
       <Tool>
-        <property key="AutoSelectMemRanges" value="auto"/>
+        <property key="AutoSelectMemRanges" value="manual"/>
         <property key="SecureSegment.SegmentProgramming" value="FullChipProgramming"/>
         <property key="ToolFirmwareFilePath"
                   value="Press to browse for a specific firmware version"/>
@@ -1161,7 +1167,7 @@
         <property key="memories.instruction.ram.ranges"
                   value="${memories.instruction.ram.ranges}"/>
         <property key="memories.programmemory" value="true"/>
-        <property key="memories.programmemory.ranges" value="1000000-1fffffff"/>
+        <property key="memories.programmemory.ranges" value="1000000-11fffff"/>
         <property key="poweroptions.powerenable" value="false"/>
         <property key="programmerToGoImageName"
                   value="MTSH_metering_demo_v2_20260630_ptg"/>
@@ -1182,7 +1188,7 @@
         <property key="programoptions.preserveprogrammemory" value="false"/>
         <property key="programoptions.preserveprogrammemory.ranges"
                   value="0x1000000-0x2008bfff"/>
-        <property key="programoptions.preserveprogramrange" value="false"/>
+        <property key="programoptions.preserveprogramrange" value="true"/>
         <property key="programoptions.preserveprogramrange.ranges"
                   value="0x1000000-0x1fffffff"/>
         <property key="programoptions.preserveuserid" value="false"/>

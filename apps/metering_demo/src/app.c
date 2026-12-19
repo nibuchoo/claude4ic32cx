@@ -29,6 +29,8 @@
 
 #include "app.h"
 #include "definitions.h"
+#include "app_dlms.h"
+#include "app_fwupdate.h"
 // *****************************************************************************
 // *****************************************************************************
 // Section: Global Data Definitions
@@ -210,6 +212,12 @@ void APP_Initialize ( void )
 
     DRV_METROLOGY_Pulse0CallbackRegister(_APP_Pulse0Callback);
     DRV_METROLOGY_Pulse1CallbackRegister(_APP_Pulse1Callback);
+
+    /* DLMS communication (app_dlms.c, placed in the DLMS flash block) */
+    APP_DLMS_Initialize();
+
+    /* Console command FWU: firmware block update over FLEXCOM0 */
+    APP_FWUPDATE_Initialize();
     
     /* TODO: Initialize your application's state machine and other
      * parameters.
@@ -227,6 +235,7 @@ void APP_Initialize ( void )
 
 void APP_Tasks ( void )
 {
+    APP_DLMS_Tasks();
 
     /* Check the application's current state. */
     switch ( appData.state )
@@ -300,8 +309,22 @@ void APP_Tasks ( void )
                 appData.prtlen=sprintf((char *)appData.prtbuf, (const char *) "Time: %02u:%02u:%02u \r\n", (unsigned int)appData.current_time.tm_hour, 
                         (unsigned int)appData.current_time.tm_min, (unsigned int)appData.current_time.tm_sec);
                 FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
-                
-                
+
+                /* Running image: shows whether a firmware update was installed */
+                appData.prtlen=sprintf((char *)appData.prtbuf, "FW %d built %s %s\r\n", DEMO_APP_VERSION, __DATE__, __TIME__);
+                FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
+
+                /* Bootloader decision (bootloader/bl_main.c): result 0 no request,
+                   1 installed, 2 rejected (reject bits), 3 flash error */
+                appData.prtlen=sprintf((char *)appData.prtbuf, "BL: GPBR0 0x%08lX (result %lu, reject 0x%02lX) record magic 0x%08lX size 0x%lX, flash retries %lu last fail @0x%08lX\r\n",
+                        (unsigned long)GPBR_REGS->SYS_GPBR[0], (unsigned long)((GPBR_REGS->SYS_GPBR[0] >> 8) & 0xFFU),
+                        (unsigned long)(GPBR_REGS->SYS_GPBR[0] & 0xFFU), (unsigned long)GPBR_REGS->SYS_GPBR[1],
+                        (unsigned long)GPBR_REGS->SYS_GPBR[2], (unsigned long)GPBR_REGS->SYS_GPBR[4],
+                        (unsigned long)GPBR_REGS->SYS_GPBR[3]);
+                FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
+                GPBR_REGS->SYS_GPBR[0] = 0U;
+                GPBR_REGS->SYS_GPBR[4] = 0U;
+
                 appData.prtlen=sprintf((char *)appData.prtbuf,"DRV_METROLOGY_REGS_CONTROL = %ld bytes\r\n",sizeof(DRV_METROLOGY_REGS_CONTROL));
                 FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
                 appData.prtlen=sprintf((char *)appData.prtbuf,"APP_ENERGY_ACCUMULATORS = %ld bytes\r\n",sizeof(APP_ENERGY_ACCUMULATORS));

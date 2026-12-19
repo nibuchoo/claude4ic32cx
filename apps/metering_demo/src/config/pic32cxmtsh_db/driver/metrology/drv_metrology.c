@@ -79,6 +79,31 @@ typedef enum {
 /* This is the driver instance object array. */
 static DRV_METROLOGY_OBJ gDrvMetObj;
 
+/* Core1 image block (see linker script): 32-byte header, bin payload at +0x20.
+   Header word 0 = magic "MET1", word 2 = payload size in bytes. */
+#define DRV_METROLOGY_CORE1_MAGIC       (0x4D455431UL)
+#define DRV_METROLOGY_CORE1_HDR_SIZE    (0x20UL)
+extern uint8_t __core1_block_start;
+extern uint8_t __core1_block_end;
+
+/* Locate the Core1 image through its header, not through link-time symbols,
+   so the Core1 block can be replaced without relinking Core0. */
+static bool lDRV_Metrology_GetCore1Image(uint32_t *pStart, uint32_t *pSize)
+{
+    const uint32_t *pHeader = (const uint32_t *)&__core1_block_start;
+    uint32_t maxSize = (uint32_t)&__core1_block_end - (uint32_t)&__core1_block_start - DRV_METROLOGY_CORE1_HDR_SIZE;
+
+    if ((pHeader[0] != DRV_METROLOGY_CORE1_MAGIC) || (pHeader[2] == 0U) ||
+        (pHeader[2] > maxSize) || (pHeader[2] > IRAM1_SIZE))
+    {
+        return false;
+    }
+
+    *pStart = (uint32_t)&__core1_block_start + DRV_METROLOGY_CORE1_HDR_SIZE;
+    *pSize = pHeader[2];
+    return true;
+}
+
 static const DRV_METROLOGY_REGS_CONTROL gDrvMetControlDefault =
 {
     STATE_CTRL_STATE_CTRL_RESET_Val,                  /* 00 STATE_CTRL */
@@ -1279,8 +1304,11 @@ SYS_MODULE_OBJ DRV_METROLOGY_Initialize (SYS_MODULE_INIT * init, uint32_t resetC
         /* De-assert reset of the coprocessor peripherals */
         RSTC_CoProcessorPeripheralEnable(true);
 
-        gDrvMetObj.binStartAddress = metInit->binStartAddress;
-        gDrvMetObj.binSize = metInit->binEndAddress - metInit->binStartAddress;
+        /* Core1 image is located through its header in the Core1 block */
+        if (!lDRV_Metrology_GetCore1Image(&gDrvMetObj.binStartAddress, &gDrvMetObj.binSize))
+        {
+            return SYS_MODULE_OBJ_INVALID;
+        }
 
         /* Copy the Metrology bin file to SRAM1 */
         pSrc = (uint32_t *)gDrvMetObj.binStartAddress;
@@ -1338,8 +1366,11 @@ SYS_MODULE_OBJ DRV_METROLOGY_Reinitialize (SYS_MODULE_INIT * init)
     /* De-assert reset of the coprocessor peripherals */
     RSTC_CoProcessorPeripheralEnable(true);
 
-    gDrvMetObj.binStartAddress = metInit->binStartAddress;
-    gDrvMetObj.binSize = metInit->binEndAddress - metInit->binStartAddress;
+    /* Core1 image is located through its header in the Core1 block */
+    if (!lDRV_Metrology_GetCore1Image(&gDrvMetObj.binStartAddress, &gDrvMetObj.binSize))
+    {
+        return SYS_MODULE_OBJ_INVALID;
+    }
 
     /* Copy the Metrology bin file to SRAM1 */
     pSrc = (uint32_t *)gDrvMetObj.binStartAddress;

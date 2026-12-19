@@ -61,21 +61,55 @@ ENTRY(__XC32_RESET_HANDLER_NAME)
  * calling the linker via the xc32-gcc shell.
  *************************************************************************/
 
+/*
+ * IFLASH0 block partition for block update.
+ * Each block is its own MEMORY region, so the best-fit allocator cannot
+ * place Core0 code into another block (it only allocates into 'rom').
+ *   0x01000000  32 KB  bootldr   Bootloader (boot stub until it exists)
+ *   0x01008000 416 KB  rom       Core0 platform (vectors at start)
+ *   0x01070000 320 KB  dlms      DLMS: app_dlms.o code (.dlms below)
+ *   0x010C0000  64 KB  core1img  Core1 metrology image (header + bin)
+ *   0x010D0000 192 KB  -         Reserved (not linked)
+ * rom + dlms are ONE image: app_dlms.o calls Core0 directly (and the other
+ * way round), so both are updated together (FWU block core0, 736 KB).
+ * The dlms region only fixes where DLMS code lives and caps its size.
+ * BOOT_LENGTH / ROM_ORIGIN are fixed once a bootloader ships: it jumps to
+ * ROM_ORIGIN, so they cannot change by remote update.
+ * All boundaries are 16 KB aligned (flash lock region / erase unit).
+ * RAM: Core0 + DLMS share 0x20000000-0x2007FFFF.
+ * Addresses must match src/fw_update_if.h.
+ */
+#ifndef BOOT_ORIGIN
+#  define BOOT_ORIGIN 0x1000000
+#endif
+#ifndef BOOT_LENGTH
+#  define BOOT_LENGTH 0x8000
+#endif
 #ifndef ROM_ORIGIN
-#  define ROM_ORIGIN 0x1000000
+#  define ROM_ORIGIN 0x1008000
 #endif
 #ifndef ROM_LENGTH
-#  define ROM_LENGTH 0x100000
-#elif (ROM_LENGTH > 0x100000)
-#  error ROM_LENGTH is greater than the max size of 0x100000
+#  define ROM_LENGTH 0x68000
+#elif (ROM_LENGTH > 0x68000)
+#  error ROM_LENGTH is greater than the Core0 block size of 0x68000
+#endif
+#ifndef DLMS_ORIGIN
+#  define DLMS_ORIGIN 0x1070000
+#endif
+#ifndef DLMS_LENGTH
+#  define DLMS_LENGTH 0x50000
+#endif
+#ifndef CORE1_ORIGIN
+#  define CORE1_ORIGIN 0x10C0000
+#endif
+#ifndef CORE1_LENGTH
+#  define CORE1_LENGTH 0x10000
 #endif
 #ifndef RAM_ORIGIN
 #  define RAM_ORIGIN 0x20000000
 #endif
 #ifndef RAM_LENGTH
 #  define RAM_LENGTH 0x80000
-#elif (RAM_LENGTH > 0x80000)
-#  error RAM_LENGTH is greater than the max size of 0x80000
 #endif
 #ifndef ITCM_ORIGIN
 #  define ITCM_ORIGIN 0x1fffc000
@@ -99,7 +133,10 @@ ENTRY(__XC32_RESET_HANDLER_NAME)
  *************************************************************************/
 MEMORY
 {
+  bootldr (RX) : ORIGIN = BOOT_ORIGIN, LENGTH = BOOT_LENGTH
   rom (LRX) : ORIGIN = ROM_ORIGIN, LENGTH = ROM_LENGTH
+  dlms (RX) : ORIGIN = DLMS_ORIGIN, LENGTH = DLMS_LENGTH
+  core1img (R) : ORIGIN = CORE1_ORIGIN, LENGTH = CORE1_LENGTH
   ram (WX!R) : ORIGIN = RAM_ORIGIN, LENGTH = RAM_LENGTH
  itcm (RX) : ORIGIN = ITCM_ORIGIN, LENGTH = __XC32_ITCM_LENGTH
 dtcm (WX!R) : ORIGIN = DTCM_ORIGIN, LENGTH = __XC32_DTCM_LENGTH
@@ -216,6 +253,37 @@ SECTIONS
       *(.ARM.exidx* .gnu.linkonce.armexidx.*)
     } > CODE_REGION
     PROVIDE_HIDDEN (__exidx_end = .);
+
+#ifndef BOOTLOADER_PRESENT
+    /*
+     * Placeholder until a real bootloader is programmed at BOOT_ORIGIN:
+     * minimal vector table (initial SP, reset) from app_boot_stub.c that
+     * starts Core0 directly; Reset_Handler then sets VTOR to __svectors.
+     * Link with -DBOOTLOADER_PRESENT once a bootloader owns this block.
+     */
+    .boot_stub BOOT_ORIGIN :
+    {
+        KEEP(*(.boot_stub))
+    } > bootldr
+    ASSERT(SIZEOF(.boot_stub) == 8, "boot stub missing: add app_boot_stub.c or link with -DBOOTLOADER_PRESENT")
+#else
+    /DISCARD/ : { *(.boot_stub) }
+#endif
+
+    /* Core1 metrology image block: 32-byte header, bin payload at +0x20 */
+    .core1_metrology CORE1_ORIGIN :
+    {
+        KEEP(*(.core1_metrology))
+    } > core1img
+    __core1_block_start = ORIGIN(core1img);
+    __core1_block_end = ORIGIN(core1img) + LENGTH(core1img);
+
+    /* DLMS block: code and constants of app_dlms.o. Its .data/.bss stay in
+       'ram' with Core0. Link fails if app_dlms.o outgrows DLMS_LENGTH. */
+    .dlms DLMS_ORIGIN :
+    {
+        *app_dlms.o(.text .text.* .rodata .rodata.*)
+    } > dlms
 
     . = ALIGN(4);
     _etext = .;

@@ -33,12 +33,24 @@ ANY WAY RELATED TO THIS SOFTWARE WILL NOT EXCEED THE AMOUNT OF FEES, IF ANY,
 THAT YOU HAVE PAID DIRECTLY TO MICROCHIP FOR THIS SOFTWARE.
 *****************************************************************************/
 
-  .section .rodata
+  .section .core1_metrology, "a"
+  .global core1_image_header
   .global met_bin_start
   .global met_bin_end
 
   .align 8
+core1_image_header:
+  .word 0x4D455431    /* Magic "MET1" */
+  .word 0x00010000    /* Version 1.0.0 */
+  .word (met_bin_end - met_bin_start)  /* Binary Size */
+  .word 0x00000000    /* CRC32 reserved */
+  .word 0, 0, 0, 0    /* Reserved slots */
+
+  /* No alignment here: drv_metrology.c expects the payload at header + 0x20 */
 met_bin_start:
+  .if (met_bin_start - core1_image_header) - 0x20
+  .error "Core1 payload must start at core1_image_header + 0x20"
+  .endif
   .incbin "./core1_metlib.bin"
   .align 8
 met_bin_end:

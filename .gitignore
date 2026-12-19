@@ -17,3 +17,6 @@
 **/*.KEIL/Objects
 **/*.KEIL/*.uvguix.*
 Gemfile*
+__pycache__/
+*.bak1/
+.w_test*

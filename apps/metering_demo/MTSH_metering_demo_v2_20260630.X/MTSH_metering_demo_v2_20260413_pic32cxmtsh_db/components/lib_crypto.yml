@@ -1,6 +1,6 @@
 configVersion: 1.0.0
 componentName: lib_crypto
-coreVersion: 5.9.0
+coreVersion: 5.8.4
 device: PIC32CX2051MTSH128
 library: []
 dependency:
@@ -9,9 +9,9 @@ dependency:
   type: module
   version: ''
 - dependencyPackage: ''
-  name: crypto_v4
+  name: crypto
   type: package
-  version: v4.0.0-E5
+  version: v4.0.0-TC1
 customDataClassName: com.microchip.utils_mh3.utils.persistence.CustomModuleData
 data:
   attachments:

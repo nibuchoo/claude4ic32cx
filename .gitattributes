@@ -17,3 +17,5 @@
 *.ico binary
 *.elf binary
 *.bin binary
+*.pptx binary
+*.xlsx binary

@@ -104,7 +104,7 @@ extern "C" {
     99 is the default value for the development version.
 */
 
-#define DEMO_APP_PATCH_VERSION   2
+#define DEMO_APP_PATCH_VERSION   3
 
 // *****************************************************************************
 /* Demo application version
