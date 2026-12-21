@@ -67,7 +67,8 @@ $insns = @($dis | Select-String '^2[0-9a-f]{7}:\s')
 Check ($insns.Count -gt 10) "disassembled $($insns.Count) RAM instructions"
 $calls = @($dis | Select-String '\sblx?\s')
 Check ($calls.Count -eq 0) "no calls out of lBL_FlashCommand ($($calls.Count))"
-Check ($null -ne $sym['bl_install_pending'] -and $null -ne $sym['fwu_sha256']) "installer and SHA-256 linked"
+Check ($null -ne $sym['bl_install_pending'] -and $null -ne $sym['fwu_sha256_kick']) "installer and SHA-256 (with watchdog kick) linked"
+Check ($null -ne $sym['SEFC0_Initialize'] -and $null -ne $sym['SEFC1_Initialize'] -and $null -ne $sym['DWDT_Initialize']) "Core0 Harmony SEFC0/SEFC1/DWDT init linked"
 
 if ($fail -gt 0) { Write-Host "`n>>> BOOTLOADER: $fail FAILED <<<" -ForegroundColor Red; exit 1 }
 Write-Host "`n>>> BOOTLOADER: ALL PASSED <<<" -ForegroundColor Green

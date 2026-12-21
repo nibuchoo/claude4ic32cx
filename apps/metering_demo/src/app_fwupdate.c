@@ -28,13 +28,13 @@
 _Static_assert((FWU_RECORD_ADDR + FWU_ERASE_UNIT) == (IFLASH1_ADDR + IFLASH1_SIZE),
                "FWU record is not the last erase unit of IFLASH1: device.h and layout disagree");
 _Static_assert(FWU_STAGING_ADDR >= IFLASH1_ADDR, "FWU staging must be in IFLASH1 (SEFC1)");
+_Static_assert((FWU_ERASE_UNIT % FWU_EPA_SIZE) == 0U, "erase unit must be whole EPA commands");
 _Static_assert(FWU_RAM_END == (IRAM0_ADDR + IRAM0_SIZE), "FWU_RAM_END does not match IRAM0");
 
 #define FWU_IDLE_TIMEOUT_MS     (10000U)
 
 #define FWU_FSR_ERRORS  (SEFC_EEFC_FSR_FCMDE_Msk | SEFC_EEFC_FSR_FLOCKE_Msk | \
                          SEFC_EEFC_FSR_FLERR_Msk | SEFC_EEFC_FSR_WPERR_Msk)
-#define FWU_EPA_32PAGES (2U)    /* EPA FARG[1:0]: 0 = 8, 1 = 16, 2 = 32, 3 = 64 pages */
 
 /* First flash failure of the command (diagnostics): FSR error bits, address */
 static uint32_t gAppFwuFailFsr, gAppFwuFailAddr;
@@ -71,6 +71,10 @@ static bool lAPP_FWU_FlashCommand(uint32_t fcmd, uint32_t addr, uint32_t fargLow
 
 static bool lAPP_FWU_Erase(uint32_t addr, uint32_t len)
 {
+    if (((addr | len) & (FWU_EPA_SIZE - 1U)) != 0U)
+    {
+        return false;               /* EPA with FARG 2 needs 16-page aligned start */
+    }
     for (uint32_t a = addr; a < (addr + len); a += FWU_LOCK_REGION)
     {
         if (!lAPP_FWU_FlashCommand(SEFC_EEFC_FCR_FCMD_CLB, a, 0U))
@@ -78,10 +82,10 @@ static bool lAPP_FWU_Erase(uint32_t addr, uint32_t len)
             return false;
         }
     }
-    for (uint32_t a = addr; a < (addr + len); a += FWU_ERASE_UNIT)
+    for (uint32_t a = addr; a < (addr + len); a += FWU_EPA_SIZE)
     {
         DWDT_WDT0_Clear();              /* staging erase alone can outlast WDT0 */
-        if (!lAPP_FWU_FlashCommand(SEFC_EEFC_FCR_FCMD_EPA, a, FWU_EPA_32PAGES))
+        if (!lAPP_FWU_FlashCommand(SEFC_EEFC_FCR_FCMD_EPA, a, FWU_EPA_FARG))
         {
             return false;
         }

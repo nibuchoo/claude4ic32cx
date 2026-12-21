@@ -10,6 +10,8 @@
 extern const fwu_flash_ops_t gFakeFlashOps;
 extern bool gFakeFlashFailWrites;
 extern int gFakeFlashWritesLeft;
+extern uint32_t gFakeFlashSkipEraseAddr;   /* != 0: erase of this unit reports success but leaves the content */
+extern uint32_t gFakeFlashCorruptAddr;     /* != 0: write of this page reports success but stores one bit wrong */
 
 void fake_flash_reset(void);
 const uint8_t *fake_flash_map(uint32_t addr);

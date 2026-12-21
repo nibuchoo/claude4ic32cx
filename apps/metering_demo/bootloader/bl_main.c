@@ -10,6 +10,9 @@
   Description:
     Linked at 0x01000000 (32 KB, see build.ps1) with the device default
     startup code; runs on the reset clock, no interrupts are enabled.
+      0. Same SEFC0/SEFC1 (FMR: FWS 7, CLOE) and DWDT setup as Core0, using
+         Core0's Harmony plib files (build.ps1), so flash commands run with
+         the settings the app uses.
       1. bl_install_pending(): update request in IFLASH1 -> verify, copy into
          IFLASH0, verify, clear request (bl_install.c).
       2. Check the Core0 vector table at FWU_CORE0_ADDR and jump to it.
@@ -25,16 +28,23 @@
 #include <sys/attribs.h>
 #include "bl_install.h"
 #include "fw_update_if.h"
+#include "plib_sefc0.h"
+#include "plib_sefc1.h"
+#include "plib_dwdt.h"
 
 /* The flash layout in fw_update_if.h must fit the device being built for */
 _Static_assert((FWU_RECORD_ADDR + FWU_ERASE_UNIT) == (IFLASH1_ADDR + IFLASH1_SIZE),
                "FWU record is not the last erase unit of IFLASH1: wrong layout for this device");
 _Static_assert(FWU_STAGING_ADDR >= IFLASH1_ADDR, "FWU staging must be in IFLASH1");
+_Static_assert((FWU_ERASE_UNIT % FWU_EPA_SIZE) == 0U, "erase unit must be whole EPA commands");
 _Static_assert(FWU_RAM_END == (IRAM0_ADDR + IRAM0_SIZE), "FWU_RAM_END does not match IRAM0");
 
 #define BL_FSR_ERRORS   (SEFC_EEFC_FSR_FCMDE_Msk | SEFC_EEFC_FSR_FLOCKE_Msk | SEFC_EEFC_FSR_FLERR_Msk | \
                          SEFC_EEFC_FSR_WPERR_Msk)
-#define BL_EPA_32PAGES  (2U)    /* EPA FARG[1:0]: 0 = 8, 1 = 16, 2 = 32, 3 = 64 pages */
+#define BL_MAX_TRIES    (3U)    /* installs per request before the bootloader stops */
+
+/* FSR error bits of the first failing flash command (diagnostics) */
+static uint32_t gBlFailFsr;
 
 /* Issues a flash command and waits for it, all from RAM. If src is not NULL
    the page latch at dst is filled first (write page). Error bits clear on read,
@@ -64,6 +74,10 @@ static __longramfunc__ bool lBL_FlashCommand(sefc_registers_t *regs, uint32_t fc
         errors |= (fsr & BL_FSR_ERRORS);
     } while ((fsr & SEFC_EEFC_FSR_FRDY_Msk) == 0U);
 
+    if ((errors != 0U) && (gBlFailFsr == 0U))
+    {
+        gBlFailFsr = errors;
+    }
     return (errors == 0U);
 }
 
@@ -82,6 +96,10 @@ static bool lBL_Erase(uint32_t addr, uint32_t len)
 {
     uint32_t page;
 
+    if (((addr | len) & (FWU_EPA_SIZE - 1U)) != 0U)
+    {
+        return false;               /* EPA with FARG 2 needs 16-page aligned start */
+    }
     for (uint32_t a = addr; a < (addr + len); a += FWU_LOCK_REGION)
     {
         sefc_registers_t *regs = lBL_Panel(a, &page);
@@ -90,10 +108,10 @@ static bool lBL_Erase(uint32_t addr, uint32_t len)
             return false;
         }
     }
-    for (uint32_t a = addr; a < (addr + len); a += FWU_ERASE_UNIT)
+    for (uint32_t a = addr; a < (addr + len); a += FWU_EPA_SIZE)
     {
         sefc_registers_t *regs = lBL_Panel(a, &page);
-        if (!lBL_FlashCommand(regs, SEFC_EEFC_FCR_FCMD_EPA, page | BL_EPA_32PAGES, NULL, NULL))
+        if (!lBL_FlashCommand(regs, SEFC_EEFC_FCR_FCMD_EPA, page | FWU_EPA_FARG, NULL, NULL))
         {
             return false;
         }
@@ -148,27 +166,50 @@ static void lBL_StartCore0(void)
 
 int main(void)
 {
-    BL_RESULT result = bl_install_pending(&gBlFlashOps, lBL_Kick);
+    BL_RESULT result;
 
-    /* Diagnostics for Core0 (backup registers survive the jump):
-       GPBR0 = 0xB1 marker | result << 8 | reject bits, GPBR1 = record magic, GPBR2 = record size */
-    GPBR_REGS->SYS_GPBR[0] = 0xB1000000U | ((uint32_t)result << 8) | (gBlDiag.reject & 0xFFU);
-    GPBR_REGS->SYS_GPBR[1] = gBlDiag.magic;
-    GPBR_REGS->SYS_GPBR[2] = gBlDiag.size;
-    GPBR_REGS->SYS_GPBR[3] = gBlDiag.fail_addr;
+    SEFC0_Initialize();
+    SEFC1_Initialize();
+    DWDT_Initialize();
+
+    result = bl_install_pending(&gBlFlashOps, lBL_Kick);
+
+    /* Diagnostics for Core0 / a debugger (backup registers survive reset and the jump),
+       GPBRn below = SYS_GPBR[FWU_GPBR_BL + n] (fw_update_if.h):
+       GPBR0 = 0xB1 marker | result << 8 | reject bits, GPBR1 = record magic, GPBR2 = record size,
+       GPBR3 = fail address, GPBR4 = failed installs, GPBR5 = phase << 24 | FSR error bits,
+       GPBR6 = SEFC0 FMR as set up (Harmony: FWS 7 | CLOE).
+       Written only when there was a request: after BL_MAX_TRIES failures and a
+       reflash (which erases the request), Core0 still prints the last failure. */
+    if (result != BL_NO_REQUEST)
+    {
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 0U] = 0xB1000000U | ((uint32_t)result << 8) | (gBlDiag.reject & 0xFFU);
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 1U] = gBlDiag.magic;
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 2U] = gBlDiag.size;
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 3U] = gBlDiag.fail_addr;
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 5U] = (gBlDiag.phase << 24) | (gBlFailFsr & 0xFFFFFFU);
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 6U] = SEFC0_REGS->SEFC_EEFC_FMR;
+    }
 
     if (result == BL_FLASH_ERROR)
     {
         /* Core0 may be half written: never start it. The request and staging
-           are kept, so the install is simply redone. GPBR4 counts the retries
-           (cleared by Core0 once it has printed them). */
-        GPBR_REGS->SYS_GPBR[4] += 1U;
-        NVIC_SystemReset();
+           are kept, so the install is redone, at most BL_MAX_TRIES times; then
+           the bootloader stops here with the GPBRs for a debugger instead of
+           erasing and writing the flash forever. GPBR4 is cleared by Core0
+           once it has printed it. */
+        GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 4U] += 1U;
+        if (GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 4U] < BL_MAX_TRIES)
+        {
+            NVIC_SystemReset();
+        }
+    }
+    else
+    {
+        lBL_StartCore0();
     }
 
-    lBL_StartCore0();
-
-    /* Only reached without a valid Core0 */
+    /* Only reached without a valid Core0, or after BL_MAX_TRIES failed installs */
     while (true)
     {
         lBL_Kick();

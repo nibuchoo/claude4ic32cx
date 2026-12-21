@@ -36,12 +36,24 @@ BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void));
 #define BL_REJ_STAGING  (0x10U)
 #define BL_REJ_HASH     (0x20U)
 
+/* BL_FLASH_ERROR: step that failed */
+typedef enum
+{
+    BL_PHASE_NONE = 0,
+    BL_PHASE_ERASE,         /* erase command reported an error */
+    BL_PHASE_ERASE_VERIFY,  /* erase reported success, unit not blank */
+    BL_PHASE_WRITE,         /* write command reported an error */
+    BL_PHASE_WRITE_VERIFY,  /* write reported success, page reads back wrong */
+    BL_PHASE_HASH,          /* final SHA-256 of the destination */
+} BL_PHASE;
+
 typedef struct
 {
     uint32_t magic;     /* record magic as read */
     uint32_t size;      /* record size as read */
     uint32_t reject;    /* BL_REJ_* bits when BL_REJECTED */
-    uint32_t fail_addr; /* BL_FLASH_ERROR: erase/write address, 0xFFFFFFFF = final SHA-256 */
+    uint32_t fail_addr; /* BL_FLASH_ERROR: erase/write address (verify: first wrong byte), 0xFFFFFFFF = final SHA-256 */
+    uint32_t phase;     /* BL_FLASH_ERROR: BL_PHASE */
 } bl_diag_t;
 
 extern bl_diag_t gBlDiag;

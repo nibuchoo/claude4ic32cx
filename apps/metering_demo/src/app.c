@@ -31,6 +31,7 @@
 #include "definitions.h"
 #include "app_dlms.h"
 #include "app_fwupdate.h"
+#include "fw_update_if.h"
 // *****************************************************************************
 // *****************************************************************************
 // Section: Global Data Definitions
@@ -316,14 +317,19 @@ void APP_Tasks ( void )
 
                 /* Bootloader decision (bootloader/bl_main.c): result 0 no request,
                    1 installed, 2 rejected (reject bits), 3 flash error */
-                appData.prtlen=sprintf((char *)appData.prtbuf, "BL: GPBR0 0x%08lX (result %lu, reject 0x%02lX) record magic 0x%08lX size 0x%lX, flash retries %lu last fail @0x%08lX\r\n",
-                        (unsigned long)GPBR_REGS->SYS_GPBR[0], (unsigned long)((GPBR_REGS->SYS_GPBR[0] >> 8) & 0xFFU),
-                        (unsigned long)(GPBR_REGS->SYS_GPBR[0] & 0xFFU), (unsigned long)GPBR_REGS->SYS_GPBR[1],
-                        (unsigned long)GPBR_REGS->SYS_GPBR[2], (unsigned long)GPBR_REGS->SYS_GPBR[4],
-                        (unsigned long)GPBR_REGS->SYS_GPBR[3]);
+                appData.prtlen=sprintf((char *)appData.prtbuf, "BL: GPBR12 0x%08lX (result %lu, reject 0x%02lX) record magic 0x%08lX size 0x%lX, flash retries %lu last fail @0x%08lX\r\n",
+                        (unsigned long)GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 0U], (unsigned long)((GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 0U] >> 8) & 0xFFU),
+                        (unsigned long)(GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 0U] & 0xFFU), (unsigned long)GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 1U],
+                        (unsigned long)GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 2U], (unsigned long)GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 4U],
+                        (unsigned long)GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 3U]);
                 FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
-                GPBR_REGS->SYS_GPBR[0] = 0U;
-                GPBR_REGS->SYS_GPBR[4] = 0U;
+                /* phase: 1 erase, 2 erase not blank, 3 write, 4 write read-back, 5 final SHA-256 */
+                appData.prtlen=sprintf((char *)appData.prtbuf, "BL: fail phase %lu FSR errors 0x%06lX, SEFC0 FMR 0x%08lX\r\n",
+                        (unsigned long)(GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 5U] >> 24), (unsigned long)(GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 5U] & 0xFFFFFFU),
+                        (unsigned long)GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 6U]);
+                FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));
+                GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 0U] = 0U;
+                GPBR_REGS->SYS_GPBR[FWU_GPBR_BL + 4U] = 0U;
 
                 appData.prtlen=sprintf((char *)appData.prtbuf,"DRV_METROLOGY_REGS_CONTROL = %ld bytes\r\n",sizeof(DRV_METROLOGY_REGS_CONTROL));
                 FLEXCOM0_USART_Write(appData.prtbuf,appData.prtlen); while(!(FLEXCOM0_USART_TransmitComplete()));

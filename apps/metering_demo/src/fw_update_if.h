@@ -57,9 +57,21 @@ typedef enum
 
 /* IFLASH1 usage */
 #define FWU_PAGE_SIZE           (512UL)         /* Flash write unit */
-#define FWU_ERASE_UNIT          (0x4000UL)      /* 16 KB: EPA command, 32 pages (FARG[1:0] = 2) */
+#define FWU_ERASE_UNIT          (0x4000UL)      /* 16 KB: erase granularity of the layout, FWU_ERASE_UNIT / FWU_EPA_SIZE EPA commands */
+/* One EPA command: FARG[1:0] = 2 erases 16 pages = 8 KB, not 32 pages as the DFP's
+   "8, 16, 32, 64" suggests. Measured on PIC32CX2051MTSH128 2026-12-21 at 0x01008000 only
+   (0x0100A000-0x0100BFFF stayed unerased); Harmony's SEFC memory driver also assumes
+   EPA|2 = 8192 bytes. Whether that is "2 = 16 pages" (SAM E70 table) or a small-sector
+   limit is not known; 8 KB steps are correct either way, and the bootloader blank-checks. */
+#define FWU_EPA_SIZE            (0x2000UL)
+#define FWU_EPA_FARG            (2U)
 #define FWU_LOCK_REGION         (0x2000UL)      /* 8 KB lock regions, unlocked before erase */
 #define FWU_STAGING_SIZE        (FWU_CORE0_SIZE) /* Largest block */
+
+/* Bootloader diagnostics (bl_main.c, printed by Core0 app.c) in GPBR12..18:
+   Core0 enables RTC tamper clear (TAMPCLR, FGPBRCLR = 0), which wipes GPBR0-11
+   on every tamper event; GPBR12-23 survive it. */
+#define FWU_GPBR_BL             (12U)
 
 /* Update request record at FWU_RECORD_ADDR (erased = no request) */
 #define FWU_RECORD_MAGIC        (0x52555746UL)  /* "FWUR" */

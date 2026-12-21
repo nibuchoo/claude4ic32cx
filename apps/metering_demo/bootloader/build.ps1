@@ -19,11 +19,14 @@ $processor = @{ "MTSH" = "32CX2051MTSH128"; "MTC" = "32CX2051MTC128" }[$Device]
 
 $cc = Join-Path $Xc32Bin "xc32-gcc.exe"
 $bin2hex = Join-Path $Xc32Bin "xc32-bin2hex.exe"
-$sources = @("bl_main.c", "bl_install.c", "../src/fwu_sha256.c")
+# Core0's Harmony plib for SEFC0/SEFC1/DWDT init: same flash and watchdog setup as the app
+$cfg = "../src/config/pic32cx$($Device.ToLower())_db"
+$sources = @("bl_main.c", "bl_install.c", "../src/fwu_sha256.c",
+             "$cfg/peripheral/sefc/plib_sefc0.c", "$cfg/peripheral/sefc/plib_sefc1.c", "$cfg/peripheral/dwdt/plib_dwdt.c")
 
 & $cc "-mprocessor=$processor" "-mdfp=$DfpRoot/PIC32CX-$Device" `
     -O1 -g -Wall -Wextra -ffunction-sections -fdata-sections -fno-common `
-    -I. -I../src `
+    -I. -I../src -I"$cfg" -I"$cfg/peripheral/sefc" -I"$cfg/peripheral/dwdt" `
     "-Wl,--gc-sections,-Map=$out/bootloader.map,--memorysummary,$out/memoryfile.xml,-DROM_ORIGIN=0x1000000,-DROM_LENGTH=0x8000" `
     -o "$out/bootloader.elf" @sources
 if ($LASTEXITCODE -ne 0) { throw "bootloader build failed" }

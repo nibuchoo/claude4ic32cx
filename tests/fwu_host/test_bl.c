@@ -151,6 +151,7 @@ static void test_interrupted_copy_is_repeated(void)
     gFakeFlashWritesLeft = 4;                       /* "power lost" after 4 pages */
     CHECK(bl_install_pending(ops, kick) == BL_FLASH_ERROR);
     CHECK(gBlDiag.fail_addr == FWU_CORE1_ADDR + 4U * FWU_PAGE_SIZE);   /* 5th page write failed */
+    CHECK(gBlDiag.phase == BL_PHASE_WRITE);
     CHECK(!record_erased());                        /* request kept for next boot */
 
     gFakeFlashWritesLeft = -1;                      /* next boot */
@@ -158,6 +159,53 @@ static void test_interrupted_copy_is_repeated(void)
     CHECK(memcmp(fake_flash_map(FWU_CORE1_ADDR), img, 5000) == 0);
     CHECK(record_erased());
     free(img);
+}
+
+/* Hardware 2026-12-21: an erase that reported success left old content at
+   0x0100BA00, the write ANDed over it and only the final SHA-256 failed */
+static void test_erase_not_blank_is_caught(void)
+{
+    uint8_t sha[32];
+    const uint32_t size = 20000;
+    uint8_t *img = make_image(size, 5, sha);
+
+    fake_flash_reset();
+    stage(FWU_BLOCK_CORE0, FWU_CORE0_ADDR, img, size, sha);
+    gFakeFlashSkipEraseAddr = FWU_CORE0_ADDR + 0x3A00U;
+    CHECK(bl_install_pending(ops, kick) == BL_FLASH_ERROR);
+    CHECK(gBlDiag.phase == BL_PHASE_ERASE_VERIFY);
+    CHECK(gBlDiag.fail_addr == FWU_CORE0_ADDR + 0x3A00U);   /* first byte not erased */
+    CHECK(!record_erased());
+    free(img);
+}
+
+static void test_write_readback_is_caught(void)
+{
+    uint8_t sha[32];
+    const uint32_t size = 20000;
+    uint8_t *img = make_image(size, 6, sha);
+
+    fake_flash_reset();
+    stage(FWU_BLOCK_CORE0, FWU_CORE0_ADDR, img, size, sha);
+    gFakeFlashCorruptAddr = FWU_CORE0_ADDR + 0x3C00U;
+    CHECK(bl_install_pending(ops, kick) == BL_FLASH_ERROR);
+    CHECK(gBlDiag.phase == BL_PHASE_WRITE_VERIFY);
+    CHECK(gBlDiag.fail_addr == FWU_CORE0_ADDR + 0x3C00U + 7U);   /* first wrong byte */
+    CHECK(!record_erased());
+    free(img);
+}
+
+/* Long hashes restart the watchdog; same digest as the one-shot call */
+static void test_sha_kicks(void)
+{
+    static uint8_t buf[300000];
+    uint8_t d1[32], d2[32];
+    for (uint32_t i = 0; i < sizeof(buf); i++) buf[i] = (uint8_t)(i * 7);
+    fwu_sha256(buf, sizeof(buf), d1);
+    gKicks = 0;
+    fwu_sha256_kick(buf, sizeof(buf), d2, kick);
+    CHECK(memcmp(d1, d2, 32) == 0);
+    CHECK(gKicks >= 4);     /* every 64 KB */
 }
 
 static void test_vector_check(void)
@@ -206,6 +254,9 @@ int main(void)
     test_install_each_block();
     test_rejected_requests();
     test_interrupted_copy_is_repeated();
+    test_erase_not_blank_is_caught();
+    test_write_readback_is_caught();
+    test_sha_kicks();
     test_vector_check();
     test_receive_then_install();
     printf(gFail ? "BL HOST TESTS: %d FAILED\n" : "BL HOST TESTS: ALL PASSED\n", gFail);

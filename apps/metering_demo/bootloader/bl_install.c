@@ -34,11 +34,34 @@ static bool lBL_BlockInfo(uint32_t block, uint32_t *dest, uint32_t *maxSize)
     }
 }
 
-static bool lBL_HashMatches(const fwu_flash_ops_t *ops, uint32_t addr, uint32_t size, const uint8_t *sha)
+static bool lBL_HashMatches(const fwu_flash_ops_t *ops, uint32_t addr, uint32_t size, const uint8_t *sha,
+                            void (*kick)(void))
 {
     uint8_t digest[32];
-    fwu_sha256(ops->map(addr), size, digest);
+    fwu_sha256_kick(ops->map(addr), size, digest, kick);
     return (memcmp(digest, sha, sizeof(digest)) == 0);
+}
+
+/* First byte of [addr, addr + len) that differs from expect (NULL: 0xFF), or 0 */
+static uint32_t lBL_FirstDiff(const fwu_flash_ops_t *ops, uint32_t addr, uint32_t len, const uint8_t *expect)
+{
+    const uint8_t *p = ops->map(addr);
+
+    for (uint32_t i = 0U; i < len; i++)
+    {
+        if (p[i] != ((expect != NULL) ? expect[i] : 0xFFU))
+        {
+            return addr + i;
+        }
+    }
+    return 0U;
+}
+
+static BL_RESULT lBL_Fail(BL_PHASE phase, uint32_t addr)
+{
+    gBlDiag.phase = (uint32_t)phase;
+    gBlDiag.fail_addr = addr;
+    return BL_FLASH_ERROR;
 }
 
 BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void))
@@ -51,6 +74,7 @@ BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void))
     gBlDiag.size = rec.size;
     gBlDiag.reject = 0U;
     gBlDiag.fail_addr = 0U;
+    gBlDiag.phase = (uint32_t)BL_PHASE_NONE;
     if (rec.magic != FWU_RECORD_MAGIC)
     {
         return BL_NO_REQUEST;
@@ -65,7 +89,7 @@ BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void))
         if ((rec.size == 0U) || (rec.size > maxSize))           { gBlDiag.reject |= BL_REJ_SIZE; }
     }
     if (rec.staging_addr != FWU_STAGING_ADDR)                   { gBlDiag.reject |= BL_REJ_STAGING; }
-    if ((gBlDiag.reject == 0U) && !lBL_HashMatches(ops, FWU_STAGING_ADDR, rec.size, rec.sha256))
+    if ((gBlDiag.reject == 0U) && !lBL_HashMatches(ops, FWU_STAGING_ADDR, rec.size, rec.sha256, kick))
     {
         gBlDiag.reject |= BL_REJ_HASH;                          /* only with a safe size */
     }
@@ -75,14 +99,22 @@ BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void))
         return BL_REJECTED;
     }
 
-    /* Whole block is erased so no code of the old image remains behind the new one */
+    /* Whole block is erased so no code of the old image remains behind the new one.
+       Blank check: on hardware (2026-12-21) an erase reported success but left
+       old content, and the write ANDed the new image over it. */
     for (uint32_t a = dest; a < (dest + maxSize); a += FWU_ERASE_UNIT)
     {
+        uint32_t bad;
+
         lBL_Kick(kick);
         if (!ops->erase(a, FWU_ERASE_UNIT))
         {
-            gBlDiag.fail_addr = a;
-            return BL_FLASH_ERROR;
+            return lBL_Fail(BL_PHASE_ERASE, a);
+        }
+        bad = lBL_FirstDiff(ops, a, FWU_ERASE_UNIT, NULL);
+        if (bad != 0U)
+        {
+            return lBL_Fail(BL_PHASE_ERASE_VERIFY, bad);
         }
     }
 
@@ -95,16 +127,18 @@ BL_RESULT bl_install_pending(const fwu_flash_ops_t *ops, void (*kick)(void))
         (void) memcpy(gBlPage, ops->map(FWU_STAGING_ADDR + off), n);
         if (!ops->write_page(dest + off, gBlPage))
         {
-            gBlDiag.fail_addr = dest + off;
-            return BL_FLASH_ERROR;
+            return lBL_Fail(BL_PHASE_WRITE, dest + off);
+        }
+        uint32_t bad = lBL_FirstDiff(ops, dest + off, FWU_PAGE_SIZE, (const uint8_t *)gBlPage);
+        if (bad != 0U)
+        {
+            return lBL_Fail(BL_PHASE_WRITE_VERIFY, bad);
         }
     }
 
-    lBL_Kick(kick);
-    if (!lBL_HashMatches(ops, dest, rec.size, rec.sha256))
+    if (!lBL_HashMatches(ops, dest, rec.size, rec.sha256, kick))
     {
-        gBlDiag.fail_addr = 0xFFFFFFFFU;
-        return BL_FLASH_ERROR;
+        return lBL_Fail(BL_PHASE_HASH, 0xFFFFFFFFU);
     }
 
     (void) ops->erase(FWU_RECORD_ADDR, FWU_ERASE_UNIT);

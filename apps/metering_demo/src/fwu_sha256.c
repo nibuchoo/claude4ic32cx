@@ -48,6 +48,11 @@ static void lFWU_Sha256Block(uint32_t h[8], const uint8_t *p)
 
 void fwu_sha256(const uint8_t *data, size_t len, uint8_t digest[32])
 {
+    fwu_sha256_kick(data, len, digest, NULL);
+}
+
+void fwu_sha256_kick(const uint8_t *data, size_t len, uint8_t digest[32], void (*kick)(void))
+{
     uint32_t h[8] = { 0x6a09e667UL, 0xbb67ae85UL, 0x3c6ef372UL, 0xa54ff53aUL,
                       0x510e527fUL, 0x9b05688cUL, 0x1f83d9abUL, 0x5be0cd19UL };
     uint8_t tail[128];
@@ -59,6 +64,10 @@ void fwu_sha256(const uint8_t *data, size_t len, uint8_t digest[32])
 
     for (i = 0U; i < full; i += 64U)
     {
+        if ((kick != NULL) && ((i & 0xFFFFU) == 0U))
+        {
+            kick();
+        }
         lFWU_Sha256Block(h, &data[i]);
     }
 
